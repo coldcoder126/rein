@@ -5,22 +5,19 @@ go 1.26.0
 require (
 	github.com/coldcoder126/rein v0.3.2
 	github.com/coldcoder126/rein/chat/api/anthropic v0.3.2
+	github.com/coldcoder126/rein/chat/api/openai v0.3.2
 	github.com/coldcoder126/rein/tool/mcp v0.3.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-)
-
-require (
-	github.com/coder/websocket v1.8.15 // indirect
-	github.com/openai/openai-go/v3 v3.71.1 // indirect
 )
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.78.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
-	github.com/coldcoder126/rein/chat/api/openai v0.3.2
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
+	github.com/openai/openai-go/v3 v3.71.1 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
@@ -43,6 +40,6 @@ replace github.com/coldcoder126/rein => ..
 
 replace github.com/coldcoder126/rein/chat/api/anthropic => ../chat/api/anthropic
 
-replace github.com/coldcoder126/rein/tool/mcp => ../tool/mcp
-
 replace github.com/coldcoder126/rein/chat/api/openai => ../chat/api/openai
+
+replace github.com/coldcoder126/rein/tool/mcp => ../tool/mcp

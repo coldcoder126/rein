@@ -41,13 +41,9 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) (*ImageRes
 	if strings.TrimSpace(req.Prompt) == "" {
 		return nil, &chat.Error{Kind: chat.KindInvalidRequest, Message: "openai: ImageRequest.Prompt must not be empty"}
 	}
-	files := make([]io.Reader, len(req.Images))
-	for i, block := range req.Images {
-		if !block.IsImage() || len(block.Data) == 0 {
-			return nil, &chat.Error{Kind: chat.KindInvalidRequest, Message: fmt.Sprintf("openai: ImageRequest.Images[%d] must be an image with inline data", i)}
-		}
-		name := cmp.Or(block.Name, "image."+strings.TrimPrefix(block.MIMEType, "image/"))
-		files[i] = goopenai.File(bytes.NewReader(block.Data), name, block.MIMEType)
+	files, err := imageFiles(req.Images)
+	if err != nil {
+		return nil, err
 	}
 	client, err := c.newSDKClient(ctx)
 	if err != nil {
@@ -79,12 +75,9 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) (*ImageRes
 		return nil, c.wrapError(ctx, err)
 	}
 
-	if len(resp.Data) == 0 {
-		return nil, &chat.Error{Kind: chat.KindServer, Message: "openai: the response has no image"}
-	}
-	block, err := imageBlock(resp.Data[0])
+	block, err := imageBlock(resp.Data)
 	if err != nil {
-		return nil, &chat.Error{Kind: chat.KindServer, Message: "openai: " + err.Error()}
+		return nil, &chat.Error{Kind: chat.KindServer, Message: "openai: invalid image response", Err: err}
 	}
 	return &ImageResult{Image: block, Usage: chat.Usage{
 		Input:       int(resp.Usage.InputTokens),
@@ -93,21 +86,32 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) (*ImageRes
 	}}, nil
 }
 
-func imageBlock(image goopenai.Image) (chat.ContentBlock, error) {
-	switch {
-	case image.B64JSON != "":
-		data, err := base64.StdEncoding.DecodeString(image.B64JSON)
-		if err != nil {
-			return chat.ContentBlock{}, fmt.Errorf("decode the image: %w", err)
+// imageFiles converts the images to edit into files of the multipart request.
+func imageFiles(blocks []chat.ContentBlock) ([]io.Reader, error) {
+	files := make([]io.Reader, len(blocks))
+	for i, block := range blocks {
+		if !block.IsImage() || len(block.Data) == 0 {
+			return nil, &chat.Error{Kind: chat.KindInvalidRequest, Message: fmt.Sprintf("openai: ImageRequest.Images[%d] must be an image with inline data", i)}
 		}
-		return chat.Media(data), nil
-	case image.URL != "":
-		block := chat.MediaURL(image.URL)
-		if !block.IsImage() {
-			// The URL has no telling extension; PNG is the API's default format.
-			block = block.WithMIME("image/png")
-		}
-		return block, nil
+		name := cmp.Or(block.Name, "image."+strings.TrimPrefix(block.MIMEType, "image/"))
+		files[i] = goopenai.File(bytes.NewReader(block.Data), name, block.MIMEType)
 	}
-	return chat.ContentBlock{}, errors.New("the response has neither image data nor a URL")
+	return files, nil
+}
+
+// imageBlock returns the first image of a response as a media block.
+func imageBlock(images []goopenai.Image) (chat.ContentBlock, error) {
+	if len(images) == 0 || images[0].B64JSON == "" && images[0].URL == "" {
+		return chat.ContentBlock{}, errors.New("no image data or URL")
+	}
+	if images[0].B64JSON != "" {
+		data, err := base64.StdEncoding.DecodeString(images[0].B64JSON)
+		return chat.Media(data), err
+	}
+	block := chat.MediaURL(images[0].URL)
+	if !block.IsImage() {
+		// The URL has no telling extension; PNG is the API's default format.
+		block = block.WithMIME("image/png")
+	}
+	return block, nil
 }
