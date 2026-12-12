@@ -3,10 +3,10 @@ module github.com/coldcoder126/rein/examples
 go 1.26.0
 
 require (
-	github.com/coldcoder126/rein v0.3.2
-	github.com/coldcoder126/rein/chat/api/anthropic v0.3.2
-	github.com/coldcoder126/rein/chat/api/openai v0.3.2
-	github.com/coldcoder126/rein/tool/mcp v0.3.2
+	github.com/coldcoder126/rein v0.3.3
+	github.com/coldcoder126/rein/chat/api/anthropic v0.3.3
+	github.com/coldcoder126/rein/chat/api/openai v0.3.3
+	github.com/coldcoder126/rein/tool/mcp v0.3.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
 
@@ -41,5 +41,8 @@ replace github.com/coldcoder126/rein => ..
 replace github.com/coldcoder126/rein/chat/api/anthropic => ../chat/api/anthropic
 
 replace github.com/coldcoder126/rein/chat/api/openai => ../chat/api/openai
+
+// Only the tests of chat/api/openai use it, but go mod tidy needs it too.
+replace github.com/coldcoder126/rein/chat/imageproc => ../chat/imageproc
 
 replace github.com/coldcoder126/rein/tool/mcp => ../tool/mcp
