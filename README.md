@@ -117,8 +117,9 @@ Set `Provider: "deepseek"` on either. Add `NoMedia` for models that take no imag
 | [subagent](examples/subagent) | Sub-agents working in the background, results combined by the main Agent |
 | [mcp](examples/mcp) | Using the tools of an MCP server over stdio |
 | [approval](examples/approval) | A middleware asking a human before shell commands run |
+| [image](examples/image) | An Agent drawing and editing images with an image model through a tool |
 
-Run them with `ANTHROPIC_API_KEY=... go run ./examples/<name>`.
+Run them with `ANTHROPIC_API_KEY=... go run ./examples/<name>`; `image` also needs `OPENAI_API_KEY`.
 
 ## Out of scope
 

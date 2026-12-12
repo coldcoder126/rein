@@ -2,6 +2,12 @@
 
 Breaking changes and notable additions per release. Before v1 any release may break the API.
 
+## Unreleased
+
+### Added
+
+- OpenAI: `Client.GenerateImage` makes or edits an image with the Images API, for image models such as `gpt-image-2` that do not chat; the `image` example gives it to an Agent as a tool.
+
 ## v0.3.2 (2026-11-19)
 
 ### Added

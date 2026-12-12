@@ -117,8 +117,9 @@ anthropic.Model{
 | [subagent](examples/subagent) | 子 Agent 在后台工作，由主 Agent 汇总结果 |
 | [mcp](examples/mcp) | 通过 stdio 使用 MCP 服务器的工具 |
 | [approval](examples/approval) | 用中间件在执行 shell 命令前询问用户 |
+| [image](examples/image) | Agent 通过工具调用图片模型画图和改图 |
 
-运行方式：`ANTHROPIC_API_KEY=... go run ./examples/<name>`。
+运行方式：`ANTHROPIC_API_KEY=... go run ./examples/<name>`；`image` 还需要 `OPENAI_API_KEY`。
 
 ## 不在范围内的事
 

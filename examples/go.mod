@@ -10,9 +10,15 @@ require (
 )
 
 require (
+	github.com/coder/websocket v1.8.15 // indirect
+	github.com/openai/openai-go/v3 v3.71.1 // indirect
+)
+
+require (
 	github.com/anthropics/anthropic-sdk-go v1.78.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
+	github.com/coldcoder126/rein/chat/api/openai v0.3.2
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
@@ -38,3 +44,5 @@ replace github.com/coldcoder126/rein => ..
 replace github.com/coldcoder126/rein/chat/api/anthropic => ../chat/api/anthropic
 
 replace github.com/coldcoder126/rein/tool/mcp => ../tool/mcp
+
+replace github.com/coldcoder126/rein/chat/api/openai => ../chat/api/openai
