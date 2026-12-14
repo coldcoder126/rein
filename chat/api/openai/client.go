@@ -62,17 +62,17 @@ type Client struct {
 	// compat is what the endpoint or the model lacks.
 	compat Compat
 	info   chat.ModelInfo
-	// plainHTTP is set when BaseURL is a loopback http address, which the SDK accepts only when asked.
+	// plainHTTP is set when BaseURL uses plain http, to which the SDK sends no credentials itself; see newSDKClient.
 	plainHTTP bool
 }
 
 // New creates a Responses API chat.Client. It returns an error when cfg.Model.Name is empty, or when
-// cfg.Endpoint.BaseURL uses plain http for anything but a loopback address: the SDK sends credentials only over https.
+// cfg.Endpoint.BaseURL uses plain http for anything but a loopback address without cfg.Endpoint.AllowHTTP.
 func New(cfg Config) (*Client, error) {
 	if cfg.Model.Name == "" {
 		return nil, errors.New("openai: Config.Model.Name must not be empty")
 	}
-	plainHTTP, err := plainHTTPBaseURL(cfg.Endpoint.BaseURL)
+	plainHTTP, err := plainHTTPBaseURL(cfg.Endpoint.BaseURL, cfg.Endpoint.AllowHTTP)
 	if err != nil {
 		return nil, err
 	}
@@ -109,16 +109,20 @@ func (c *Client) newSDKClient(ctx context.Context) (goopenai.Client, error) {
 		}
 		apiKey = key
 	}
-	opts = append(opts, option.WithAPIKey(apiKey))
 	if c.cfg.Endpoint.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(c.cfg.Endpoint.BaseURL))
 	}
+	hc := c.cfg.HTTPHooks.HTTPClient(c.cfg.HTTPClient)
 	if c.plainHTTP {
-		// The SDK then sends these requests over a direct connection that skips the configured HTTP client.
-		opts = append(opts, option.WithUnsafeAllowHTTP())
-	}
-	if hc := c.cfg.HTTPHooks.HTTPClient(c.cfg.HTTPClient); hc != nil {
-		opts = append(opts, option.WithHTTPClient(hc))
+		// The SDK refuses to send a key over plain http, except to loopback over its own connection that skips the
+		// configured HTTP client. So it gets an empty key, which also keeps it from reading OPENAI_API_KEY, and the key
+		// is added by the transport below the SDK's check.
+		opts = append(opts, option.WithAPIKey(""), option.WithHTTPClient(withBearer(hc, apiKey)))
+	} else {
+		opts = append(opts, option.WithAPIKey(apiKey))
+		if hc != nil {
+			opts = append(opts, option.WithHTTPClient(hc))
+		}
 	}
 	if c.cfg.Timeout > 0 {
 		opts = append(opts, option.WithRequestTimeout(c.cfg.Timeout))
@@ -155,8 +159,8 @@ func (c *Client) localMedia() []string {
 	return []string{"video/*"}
 }
 
-// plainHTTPBaseURL reports whether baseURL is a loopback http address, and rejects any other http address.
-func plainHTTPBaseURL(baseURL string) (bool, error) {
+// plainHTTPBaseURL reports whether baseURL uses plain http, which it accepts for loopback addresses and, with allow, for any.
+func plainHTTPBaseURL(baseURL string, allow bool) (bool, error) {
 	if baseURL == "" {
 		return false, nil
 	}
@@ -167,10 +171,35 @@ func plainHTTPBaseURL(baseURL string) (bool, error) {
 	if u.Scheme != "http" {
 		return false, nil
 	}
-	if ip := net.ParseIP(u.Hostname()); strings.EqualFold(u.Hostname(), "localhost") || (ip != nil && ip.IsLoopback()) {
+	if ip := net.ParseIP(u.Hostname()); allow || strings.EqualFold(u.Hostname(), "localhost") || (ip != nil && ip.IsLoopback()) {
 		return true, nil
 	}
-	return false, fmt.Errorf("openai: Endpoint.BaseURL %q must use https; plain http is only allowed for loopback addresses", baseURL)
+	return false, fmt.Errorf("openai: Endpoint.BaseURL %q uses plain http, which would send the API key in clear text; use https, or set Endpoint.AllowHTTP", baseURL)
+}
+
+// withBearer returns a copy of base (http.DefaultClient when nil) whose transport sends the API key.
+func withBearer(base *http.Client, apiKey string) *http.Client {
+	client := &http.Client{}
+	if base != nil {
+		*client = *base
+	}
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	client.Transport = bearerTransport{base: transport, apiKey: apiKey}
+	return client
+}
+
+type bearerTransport struct {
+	base   http.RoundTripper
+	apiKey string
+}
+
+func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+t.apiKey)
+	return t.base.RoundTrip(req)
 }
 
 func (c *Client) wrapError(ctx context.Context, err error) *chat.Error {

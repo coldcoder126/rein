@@ -20,7 +20,7 @@ Breaking changes and notable additions per release. Before v1 any release may br
 - `chat.ModelInfo.SupportsMedia` is replaced by `MediaInput`; custom `chat.Client` implementations list the types they accept.
 - Anthropic: audio, video and other types without a Messages API input become a note instead of failing with `invalid_request`.
 - OpenAI: video becomes a note unless `Config.VideoReader` is set and the video is a local file; uploaded videos are not read.
-- OpenAI: built on openai-go v4. A plain http `Endpoint.BaseURL` is rejected by `New` unless it is a loopback address, as the SDK sends credentials only over https; such loopback requests skip the configured HTTP client.
+- OpenAI: built on openai-go v4. A plain http `Endpoint.BaseURL` is rejected by `New` unless it is a loopback address or `Endpoint.AllowHTTP` is set, which sends the API key in clear text to relays without TLS.
 
 ### Fixed
 

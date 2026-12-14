@@ -7,6 +7,9 @@ type Endpoint struct {
 	Provider string
 	// BaseURL is the address of the API; empty for OpenAI's.
 	BaseURL string
+	// AllowHTTP lets BaseURL use plain http on any host, such as a relay without TLS. The API key then crosses the network
+	// in clear text, readable by anyone on the path. Loopback addresses take plain http without it.
+	AllowHTTP bool
 	// Compat says where every model of the endpoint differs from the full protocol; see Compat.
 	Compat Compat
 }
