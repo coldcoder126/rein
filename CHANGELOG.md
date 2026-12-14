@@ -2,7 +2,7 @@
 
 Breaking changes and notable additions per release. Before v1 any release may break the API.
 
-## Unreleased
+## v0.3.4 (2026-12-14)
 
 ### Added
 

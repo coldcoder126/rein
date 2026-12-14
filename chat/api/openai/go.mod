@@ -3,8 +3,8 @@ module github.com/coldcoder126/rein/chat/api/openai
 go 1.26.0
 
 require (
-	github.com/coldcoder126/rein v0.3.3
-	github.com/coldcoder126/rein/chat/imageproc v0.3.3
+	github.com/coldcoder126/rein v0.3.4
+	github.com/coldcoder126/rein/chat/imageproc v0.3.4
 	github.com/openai/openai-go/v4 v4.7.0
 )
 
