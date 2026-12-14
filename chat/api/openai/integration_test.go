@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -296,4 +297,37 @@ func TestIntegrationFiles(t *testing.T) {
 // A real model reads a URL image, an inline PDF, and a PDF in a tool result.
 func TestIntegrationMedia(t *testing.T) {
 	chattest.CheckMediaInput(t, integrationClient(t, Config{Model: plain}))
+}
+
+// A stable prefix is read from the cache on the next turn, and CacheRetentionNone neither reads nor writes it.
+func TestIntegrationPromptCache(t *testing.T) {
+	client := integrationClient(t, Config{Model: plain})
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+
+	var rules strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&rules, "Rule %d: when the user mentions item %d, call it artifact %d of the archive.\n", i, i, i)
+	}
+	system := "You are a terse archivist. Answer in one short sentence.\n" + rules.String()
+	turns := func(retention chat.CacheRetention) []chat.Usage {
+		history := []chat.Message{chat.NewUserTextMessage(fmt.Sprintf("Run %d. What is item 7?", time.Now().UnixNano()))}
+		var usage []chat.Usage
+		for range 2 {
+			msg, err := chat.Complete(ctx, client, chat.Request{SystemPrompt: system, Messages: history,
+				Options: chat.Options{MaxTokens: 200, CacheRetention: retention}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			usage = append(usage, msg.Usage)
+			history = append(history, *msg, chat.NewUserTextMessage("And item 20?"))
+		}
+		return usage
+	}
+	if usage := turns(""); usage[1].CacheRead < 1024 {
+		t.Fatalf("the second turn should read the prefix from the cache: %+v", usage)
+	}
+	if usage := turns(chat.CacheRetentionNone); usage[1].CacheRead != 0 || usage[1].CacheWrite != 0 {
+		t.Fatalf("CacheRetentionNone should not use the cache: %+v", usage)
+	}
 }
