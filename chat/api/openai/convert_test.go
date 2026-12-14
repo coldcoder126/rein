@@ -392,30 +392,34 @@ func TestBuildParamsNoAudio(t *testing.T) {
 	}
 }
 
-// With VideoInput an uploaded video becomes a reference read by video_read, other videos a note, and the video_read
-// records are replayed only while the tool is on.
-func TestBuildParamsVideoInput(t *testing.T) {
+// With a VideoReader a local video becomes a client reference, any other video a note, and the video_read records are
+// replayed only while the tool is on. A tool result cannot refer to a video, so a video there is a note either way.
+func TestBuildParamsVideoReader(t *testing.T) {
 	record := chat.ContentBlock{Type: chat.ContentTypeServerTool, Name: "video_read_call",
-		Raw: json.RawMessage(`{"type":"video_read_call","id":"vr_1","call_id":"c9","status":"completed","execution":"server","file_id":"file-video"}`)}
+		Raw: json.RawMessage(`{"type":"video_read_call","id":"vr_1","call_id":"c9","status":"completed","execution":"client","video_id":"v"}`)}
 	req := chat.Request{Messages: []chat.Message{
 		{Role: chat.RoleUser, Content: []chat.ContentBlock{
+			chat.LocalFile("/videos/a.mp4", "video/mp4"),
 			chat.MediaFile(chat.FileRef{Scope: "openai", ID: "file-video"}, "video/mp4"),
 			chat.Media([]byte("....ftypisom")).WithMIME("video/mp4").WithName("clip.mp4"),
 		}},
-		{Role: chat.RoleAssistant, Provider: "openai", API: API, Model: "gpt-6-luna", Content: []chat.ContentBlock{record, chat.Text("A red square.")}},
-		chat.NewUserTextMessage("And then?"),
+		{Role: chat.RoleAssistant, Provider: "openai", API: API, Model: "gpt-6-luna", Content: []chat.ContentBlock{record,
+			{Type: chat.ContentTypeToolCall, ToolCall: &chat.ToolCall{ID: "call_1", Name: "fetch", Arguments: json.RawMessage(`{}`)}}}},
+		{Role: chat.RoleTool, ToolCallID: "call_1", ToolName: "fetch", Content: []chat.ContentBlock{chat.LocalFile("/videos/b.mp4", "video/mp4")}},
 	}}
 
-	params, err := mustNew(Config{Model: luna, VideoInput: true}).buildParams(req)
+	params, err := mustNew(Config{Model: luna, VideoReader: fakeReader{}}).buildParams(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := marshal(t, params)
 	for _, want := range []string{
-		`{"execution":"server","file_id":"file-video","type":"input_video_reference"}`,
-		`(video omitted: only uploaded videos can be read: clip.mp4, video/mp4)`,
+		`{"execution":"client","type":"input_video_reference","video_id":"` + videoID("/videos/a.mp4") + `"}`,
+		`(video omitted: only local videos can be read: video/mp4)`,
+		`(video omitted: only local videos can be read: clip.mp4, video/mp4)`,
+		`(video omitted: tool results cannot carry videos: b.mp4, video/mp4)`,
 		`"call_id":"c9"`,
-		`{"execution":"server","type":"video_read"}`,
+		`{"execution":"client","type":"video_read"}`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %s: %s", want, got)
@@ -426,7 +430,7 @@ func TestBuildParamsVideoInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := marshal(t, params); strings.Contains(got, "video_read") || strings.Contains(got, "input_video_reference") || !strings.Contains(got, "video/mp4") {
-		t.Fatalf("without VideoInput videos should be notes and no video_read sent or replayed: %s", got)
+	if got := marshal(t, params); strings.Contains(got, "video_read") || strings.Contains(got, "input_video_reference") || !strings.Contains(got, "a.mp4, video/mp4") {
+		t.Fatalf("without a VideoReader videos should be notes and no video_read sent or replayed: %s", got)
 	}
 }

@@ -49,14 +49,22 @@ type ModelInfo struct {
 	// FileScope names the file store this endpoint reads uploaded files from (see FileRef.Scope), empty when it reads none.
 	// Media blocks whose file belongs to another scope fall back to their data or URL on replay.
 	FileScope string
+	// LocalMedia lists, in the same form as MediaInput, the media types the client reads itself from local files (a FileRef
+	// with Scope FileScopeLocal, see LocalFile). Local files of other types are replaced with a note before the request is sent.
+	LocalMedia []string
 	// ImageLimits are the image specs the model accepts, for callers that process images with imageproc; zero fields use the defaults.
 	ImageLimits ImageLimits
 }
 
 // AcceptsMedia reports whether the endpoint accepts media of the given MIME type as input; see MediaInput.
-func (m ModelInfo) AcceptsMedia(mimeType string) bool {
+func (m ModelInfo) AcceptsMedia(mimeType string) bool { return matchMedia(m.MediaInput, mimeType) }
+
+// ReadsLocal reports whether the client reads local files of the given MIME type itself; see LocalMedia.
+func (m ModelInfo) ReadsLocal(mimeType string) bool { return matchMedia(m.LocalMedia, mimeType) }
+
+func matchMedia(patterns []string, mimeType string) bool {
 	kind, _, _ := strings.Cut(mimeType, "/")
-	for _, pattern := range m.MediaInput {
+	for _, pattern := range patterns {
 		if pattern == "*/*" || strings.EqualFold(pattern, mimeType) || strings.EqualFold(pattern, kind+"/*") {
 			return true
 		}

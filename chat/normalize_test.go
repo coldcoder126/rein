@@ -204,6 +204,24 @@ func TestNormalizeUsesFilesOnlyWhereTheyCanBeRead(t *testing.T) {
 	}
 }
 
+// A local file is kept only for a client that reads its type itself; every other model gets a note.
+func TestNormalizeUsesLocalFilesOnlyWhereTheyCanBeRead(t *testing.T) {
+	video := chat.LocalFile("/videos/a.mp4", "video/mp4")
+	reads := chat.ModelInfo{MediaInput: []string{"*/*"}, FileScope: "openai", LocalMedia: []string{"video/*"}}
+	if out := chat.NormalizeForModel([]chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{video}}}, reads); out[0].Content[0].File == nil {
+		t.Fatal("a client that reads local videos should keep the file")
+	}
+	for name, target := range map[string]chat.ModelInfo{
+		"accepts video but reads no local files": {MediaInput: []string{"*/*"}, FileScope: "gemini"},
+		"reads only local images":                {MediaInput: []string{"*/*"}, LocalMedia: []string{"image/*"}},
+	} {
+		out := chat.NormalizeForModel([]chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{video}}}, target)
+		if b := out[0].Content[0]; b.Type != chat.ContentTypeText || !strings.Contains(b.Text, "not available to this model: a.mp4, video/mp4") {
+			t.Fatalf("%s: want a note, got %+v", name, b)
+		}
+	}
+}
+
 func TestNormalizeGeneratedImagesInAssistantMessages(t *testing.T) {
 	image := chat.ContentBlock{Type: chat.ContentTypeMedia, MIMEType: "image/png", Data: []byte{1}, Signature: "sig"}
 	history := func() []chat.Message {

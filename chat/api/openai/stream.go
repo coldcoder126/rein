@@ -8,15 +8,18 @@ import (
 	"fmt"
 	"iter"
 	"net/http"
+	"slices"
 	"strings"
 
+	goopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/responses"
 
 	"github.com/coldcoder126/rein/chat"
 )
 
-// Stream sends a streaming request.
+// Stream sends a streaming request. With a VideoReader, a response that ends in video reads is answered here and the
+// request sent again with the reads appended, until the model answers; all of it streams as one assistant message.
 func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Event] {
 	return func(yield func(chat.Event) bool) {
 		b := chat.NewBuilder(yield, c.info)
@@ -26,31 +29,70 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 			b.Fail(c.wrapError(ctx, err))
 			return
 		}
-		params, err := c.buildParams(req)
-		if err != nil {
-			b.Fail(&chat.Error{Kind: chat.KindInvalidRequest, Err: err})
-			return
-		}
-		// The response headers carry the request ID, which refusals report.
-		var resp *http.Response
-		stream := client.Responses.NewStreaming(ctx, params, option.WithResponseInto(&resp))
-		defer stream.Close()
-
-		state := newStreamState(b, c.cfg.Endpoint.Provider)
-		if resp != nil {
-			state.requestID = resp.Header.Get("x-request-id")
-		}
-		for stream.Next() {
-			if !state.handle(stream.Current()) {
+		var paths map[string]string
+		var usage chat.Usage
+		for round := 0; ; round++ {
+			r := req
+			if round > 0 {
+				r.Messages = append(slices.Clip(req.Messages), b.Message())
+			}
+			state, ok := c.round(ctx, client, b, r, usage)
+			if !ok {
+				return
+			}
+			usage = state.usage
+			if !state.readsVideo() {
+				state.finish()
+				return
+			}
+			if round+1 == maxVideoRounds {
+				b.Fail(&chat.Error{Kind: chat.KindUnknown, Message: fmt.Sprintf("openai: the model was still reading videos after %d requests", maxVideoRounds)})
+				return
+			}
+			if paths == nil {
+				paths = localVideos(req.Messages)
+			}
+			for i, raw := range readVideos(ctx, c.cfg.VideoReader, state.videoCalls, paths) {
+				if !b.ServerTool(state.videoCalls[i].Type+"_output", raw) {
+					return
+				}
+			}
+			if state.functionCalls {
+				// The function calls are the caller's to run; the reads go back with their results.
+				state.finish()
 				return
 			}
 		}
-		if err := stream.Err(); err != nil {
-			b.Fail(c.wrapError(ctx, fmt.Errorf("openai stream: %w", err)))
-			return
-		}
-		state.finish()
 	}
+}
+
+// round sends one request and reads its stream into b, adding its usage to usage. It returns false once b is finished.
+func (c *Client) round(ctx context.Context, client goopenai.Client, b *chat.Builder, req chat.Request, usage chat.Usage) (*streamState, bool) {
+	params, err := c.buildParams(req)
+	if err != nil {
+		b.Fail(&chat.Error{Kind: chat.KindInvalidRequest, Err: err})
+		return nil, false
+	}
+	// The response headers carry the request ID, which refusals report.
+	var resp *http.Response
+	stream := client.Responses.NewStreaming(ctx, params, option.WithResponseInto(&resp))
+	defer stream.Close()
+
+	state := newStreamState(b, c.cfg.Endpoint.Provider)
+	state.usage = usage
+	if resp != nil {
+		state.requestID = resp.Header.Get("x-request-id")
+	}
+	for stream.Next() {
+		if !state.handle(stream.Current()) {
+			return nil, false
+		}
+	}
+	if err := stream.Err(); err != nil {
+		b.Fail(c.wrapError(ctx, fmt.Errorf("openai stream: %w", err)))
+		return nil, false
+	}
+	return state, true
 }
 
 // outputItem holds the fields of a response output item this package needs, parsed from raw JSON to avoid the SDK's union accessors.
@@ -116,6 +158,12 @@ type streamState struct {
 
 	// requestID is from the response headers and responseID from the stream; refusals report the first one known.
 	requestID, responseID string
+
+	// usage is the usage of this response added to that of the earlier ones of the same Stream call.
+	usage chat.Usage
+	// videoCalls are the video reads this response asks the client for, and functionCalls is set when it also calls functions.
+	videoCalls    []videoCall
+	functionCalls bool
 }
 
 func newStreamState(b *chat.Builder, provider string) *streamState {
@@ -218,14 +266,20 @@ func (s *streamState) responseEnded(event responses.ResponseStreamEventUnion) bo
 	usage := resp.Usage
 	cached := int(usage.InputTokensDetails.CachedTokens)
 	written := int(usage.InputTokensDetails.CacheWriteTokens)
-	s.b.SetUsage(chat.Usage{
+	s.usage = s.usage.Add(chat.Usage{
 		Input:       int(usage.InputTokens) - cached - written,
 		Output:      int(usage.OutputTokens),
 		CacheRead:   cached,
 		CacheWrite:  written,
 		TotalTokens: int(usage.TotalTokens),
 	})
+	s.b.SetUsage(s.usage)
 	return true
+}
+
+// readsVideo reports whether the response completed normally and asks for video reads.
+func (s *streamState) readsVideo() bool {
+	return s.terminal && s.refusal.Len() == 0 && s.incomplete == "" && len(s.videoCalls) > 0
 }
 
 func parseItem(raw string) outputItem {
@@ -298,6 +352,7 @@ func (s *streamState) itemDone(raw string) bool {
 		if args == "" && s.toolArgs[item.ID] != nil {
 			args = s.toolArgs[item.ID].String()
 		}
+		s.functionCalls = true
 		if !s.b.ToolCallStart(item.CallID, item.Name) {
 			return false
 		}
@@ -308,8 +363,14 @@ func (s *streamState) itemDone(raw string) bool {
 		// Hosted tool search runs on the server; the items are kept whole and replayed so the tools they loaded stay loaded.
 		return s.b.ServerTool(item.Type, json.RawMessage(raw))
 
-	case "video_metadata_call", "video_metadata_call_output", "video_read_call", "video_read_call_output":
-		// video_read runs on the server; the frames and audio it read must be replayed unchanged for later turns.
+	case "video_metadata_call", "video_read_call":
+		// The client answers the call after the response, see Client.Stream; the call and its output are replayed
+		// unchanged for later turns, which answer from the frames and audio already read.
+		var call videoCall
+		if err := json.Unmarshal([]byte(raw), &call); err != nil {
+			return s.fail("invalid_response", "cannot parse "+item.Type+": "+err.Error())
+		}
+		s.videoCalls = append(s.videoCalls, call)
 		return s.b.ServerTool(item.Type, json.RawMessage(raw))
 
 	case "image_generation_call":

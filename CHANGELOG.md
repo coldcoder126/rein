@@ -10,14 +10,16 @@ Breaking changes and notable additions per release. Before v1 any release may br
 - OpenAI: `CacheRetention` maps to `prompt_cache_options` (gpt-5.6 and later): `long` keeps the cache 12 hours, `none` neither reads nor writes it. Older models set `Compat.LegacyPromptCache`, where `long` is `prompt_cache_retention: 24h`.
 - OpenAI: cache write tokens are reported in `Usage.CacheWrite`.
 - OpenAI: audio is sent as `input_audio` (inline data or an uploaded file), for models with native audio input such as gpt-6.3-astra; models without it set `Compat.NoAudio`.
-- OpenAI: `Config.VideoInput` lets models such as gpt-6.3-astra read uploaded videos through the hosted `video_read` tool; the read records are replayed as `server_tool` blocks.
+- `chat.LocalFile` refers to a file on the caller's machine by path; `chat.ModelInfo.LocalMedia` lists the types a client reads from such files itself, and other models get a note.
+- OpenAI: `Config.VideoReader` lets models such as gpt-6.3-astra watch local videos through `video_read` in client mode: the client answers the model's reads within the same `Stream` call, and the calls and outputs are replayed as `server_tool` blocks. The `openai/ffmpeg` package provides a reader built on ffprobe and ffmpeg.
+- `chat.Builder.Message` returns the message accumulated so far.
 - `chat.ModelInfo.MediaInput` lists the media types an endpoint accepts, and `AcceptsMedia` checks one; media of other types becomes a note, so a session with audio or video can switch to a model without them.
 
 ### Breaking
 
 - `chat.ModelInfo.SupportsMedia` is replaced by `MediaInput`; custom `chat.Client` implementations list the types they accept.
 - Anthropic: audio, video and other types without a Messages API input become a note instead of failing with `invalid_request`.
-- OpenAI: video becomes a note unless `Config.VideoInput` is on and the video is uploaded.
+- OpenAI: video becomes a note unless `Config.VideoReader` is set and the video is a local file; uploaded videos are not read.
 - OpenAI: built on openai-go v4. A plain http `Endpoint.BaseURL` is rejected by `New` unless it is a loopback address, as the SDK sends credentials only over https; such loopback requests skip the configured HTTP client.
 
 ### Fixed

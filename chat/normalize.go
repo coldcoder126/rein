@@ -184,7 +184,7 @@ func adaptMedia(blocks []ContentBlock, target ModelInfo, now time.Time) []Conten
 	for i, block := range blocks {
 		if block.IsMedia() {
 			if target.AcceptsMedia(block.MIMEType) {
-				block = resolveFile(block, target.FileScope, now)
+				block = resolveFile(block, target, now)
 			} else {
 				block = mediaPlaceholder(block)
 			}

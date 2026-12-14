@@ -53,6 +53,9 @@ func (b *Builder) SetResponse(id, model string) {
 	b.msg.ResponseModel = model
 }
 
+// Message returns the message accumulated so far. Its content is shared with the Builder: read it, do not modify it.
+func (b *Builder) Message() Message { return b.msg }
+
 // SetUsage updates the accumulated token usage.
 func (b *Builder) SetUsage(u Usage) { b.msg.Usage = u }
 

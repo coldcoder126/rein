@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -41,12 +42,23 @@ func MediaURL(rawURL string) ContentBlock {
 // File IDs are readable by every key of the store (an Anthropic workspace, an OpenAI project): create and keep them on the
 // server side and never accept them from end users, or one user can read another's files.
 type FileRef struct {
-	// Scope names the store the file lives in and must equal the target model's ModelInfo.FileScope for the file to be used.
+	// Scope names the store the file lives in and must equal the target model's ModelInfo.FileScope for the file to be used;
+	// FileScopeLocal marks a file on the caller's machine instead.
 	Scope string `json:"scope"`
 	// ID is the provider's file ID; for Gemini it is the file URI.
 	ID string `json:"id"`
 	// ExpiresAt is when the store deletes the file, zero for never; shortly before it the file is no longer used.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
+}
+
+// FileScopeLocal is the FileRef.Scope of a file on the caller's machine: its ID is the path, and only a client that reads
+// such files itself uses it (see ModelInfo.LocalMedia); other models get a note.
+const FileScopeLocal = "local"
+
+// LocalFile creates a media block that refers to a file on the caller's machine by path, such as a video too large to upload.
+// The path is read when the model asks for the content, so the file must stay in place while the conversation refers to it.
+func LocalFile(path, mimeType string) ContentBlock {
+	return ContentBlock{Type: ContentTypeMedia, File: &FileRef{Scope: FileScopeLocal, ID: path}, MIMEType: mimeType, Name: filepath.Base(path)}
 }
 
 // MediaFile creates a media block that refers to an uploaded file. mimeType is required: it decides whether the file is sent as an image or a document.
@@ -139,14 +151,19 @@ func mediaPlaceholder(b ContentBlock) ContentBlock {
 // fileExpiryMargin is how long before FileRef.ExpiresAt a file is no longer used, so a request does not race the deletion.
 const fileExpiryMargin = 5 * time.Minute
 
-// resolveFile keeps the file reference of a media block only when the target scope can still read the file; otherwise it falls back
-// to the block's data or URL, or, with neither, to a note.
-func resolveFile(b ContentBlock, scope string, now time.Time) ContentBlock {
+// resolveFile keeps the file reference of a media block only when the target can still read the file, from its store or as a
+// local file it reads itself; otherwise it falls back to the block's data or URL, or, with neither, to a note.
+func resolveFile(b ContentBlock, target ModelInfo, now time.Time) ContentBlock {
 	f := b.File
 	if f == nil {
 		return b
 	}
-	usable := f.Scope != "" && f.Scope == scope && (f.ExpiresAt.IsZero() || now.Add(fileExpiryMargin).Before(f.ExpiresAt))
+	var usable bool
+	if f.Scope == FileScopeLocal {
+		usable = target.ReadsLocal(b.MIMEType)
+	} else {
+		usable = f.Scope != "" && f.Scope == target.FileScope && (f.ExpiresAt.IsZero() || now.Add(fileExpiryMargin).Before(f.ExpiresAt))
+	}
 	if usable {
 		return b
 	}

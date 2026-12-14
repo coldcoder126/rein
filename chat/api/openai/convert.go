@@ -26,7 +26,7 @@ func (c *Client) buildParams(req chat.Request) (responses.ResponseNewParams, err
 	}
 	hosted := hostedTools{
 		search: !c.compat.NoToolSearch && slices.ContainsFunc(req.Tools, func(def chat.ToolDef) bool { return def.Deferred }),
-		video:  c.cfg.VideoInput,
+		video:  c.cfg.VideoReader != nil,
 	}
 	input, err := convertMessages(chat.NormalizeForModel(req.Messages, c.info), hosted)
 	if err != nil {
@@ -147,7 +147,7 @@ func rawItem(v map[string]any) responses.ResponseInputItemUnionParam {
 type hostedTools struct {
 	// search is tool search, on when the request has deferred tools.
 	search bool
-	// video is video_read, on with Config.VideoInput.
+	// video is video_read in client mode, on with Config.VideoReader.
 	video bool
 }
 
@@ -228,8 +228,15 @@ func userContent(blocks []chat.ContentBlock) ([]map[string]any, error) {
 
 // mediaPart converts a media block into Responses input content: input_image for images, input_audio for audio,
 // input_video_reference for videos and input_file for everything else, by uploaded file ID, inline or by URL. Audio URLs
-// must be data URLs, so the server rejects audio given by any other URL; a video must be uploaded, or it becomes a note.
+// must be data URLs, so the server rejects audio given by any other URL; a video must be a local file (see
+// Config.VideoReader), or it becomes a note.
 func mediaPart(block chat.ContentBlock) map[string]any {
+	if block.IsVideo() {
+		if block.File != nil && block.File.Scope == chat.FileScopeLocal {
+			return map[string]any{"type": "input_video_reference", "execution": "client", "video_id": videoID(block.File.ID)}
+		}
+		return map[string]any{"type": "input_text", "text": fmt.Sprintf("(video omitted: only local videos can be read: %s)", mediaName(block))}
+	}
 	if block.File != nil {
 		if block.IsImage() {
 			return map[string]any{"type": "input_image", "detail": "auto", "file_id": block.File.ID}
@@ -237,14 +244,7 @@ func mediaPart(block chat.ContentBlock) map[string]any {
 		if block.IsAudio() {
 			return map[string]any{"type": "input_audio", "file_id": block.File.ID}
 		}
-		if block.IsVideo() {
-			return map[string]any{"type": "input_video_reference", "execution": "server", "file_id": block.File.ID}
-		}
 		return map[string]any{"type": "input_file", "file_id": block.File.ID}
-	}
-	if block.IsVideo() {
-		// video_read reads uploaded files only.
-		return map[string]any{"type": "input_text", "text": fmt.Sprintf("(video omitted: only uploaded videos can be read: %s)", mediaName(block))}
 	}
 	inline := len(block.Data) > 0
 	source := block.URL
@@ -286,6 +286,11 @@ func toolOutput(blocks []chat.ContentBlock) (any, error) {
 				text = append(text, block.Text)
 			}
 		case chat.ContentTypeMedia:
+			if block.IsVideo() {
+				// A function call output cannot refer to a video, so the model reads videos from user messages only.
+				text = append(text, fmt.Sprintf("(video omitted: tool results cannot carry videos: %s)", mediaName(block)))
+				continue
+			}
 			media = append(media, mediaPart(block))
 		default:
 			return nil, fmt.Errorf("openai: tool results do not support content block type %q", block.Type)
@@ -412,7 +417,7 @@ func convertTools(defs []chat.ToolDef, imageTool map[string]any, hosted hostedTo
 		out = append(out, param.Override[responses.ToolUnionParam](imageTool))
 	}
 	if hosted.video {
-		out = append(out, param.Override[responses.ToolUnionParam](map[string]any{"type": "video_read", "execution": "server"}))
+		out = append(out, param.Override[responses.ToolUnionParam](map[string]any{"type": "video_read", "execution": "client"}))
 	}
 	return out, nil
 }
