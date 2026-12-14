@@ -308,6 +308,10 @@ func (s *streamState) itemDone(raw string) bool {
 		// Hosted tool search runs on the server; the items are kept whole and replayed so the tools they loaded stay loaded.
 		return s.b.ServerTool(item.Type, json.RawMessage(raw))
 
+	case "video_metadata_call", "video_metadata_call_output", "video_read_call", "video_read_call_output":
+		// video_read runs on the server; the frames and audio it read must be replayed unchanged for later turns.
+		return s.b.ServerTool(item.Type, json.RawMessage(raw))
+
 	case "image_generation_call":
 		if item.Result == "" {
 			return true

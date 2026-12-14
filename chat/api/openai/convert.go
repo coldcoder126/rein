@@ -24,8 +24,11 @@ func (c *Client) buildParams(req chat.Request) (responses.ResponseNewParams, err
 	if c.compat.NoStructuredOutput {
 		req = chat.WithOutputInstructions(req)
 	}
-	search := !c.compat.NoToolSearch && slices.ContainsFunc(req.Tools, func(def chat.ToolDef) bool { return def.Deferred })
-	input, err := convertMessages(chat.NormalizeForModel(req.Messages, c.info), search)
+	hosted := hostedTools{
+		search: !c.compat.NoToolSearch && slices.ContainsFunc(req.Tools, func(def chat.ToolDef) bool { return def.Deferred }),
+		video:  c.cfg.VideoInput,
+	}
+	input, err := convertMessages(chat.NormalizeForModel(req.Messages, c.info), hosted)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
@@ -110,7 +113,7 @@ func (c *Client) buildParams(req chat.Request) (responses.ResponseNewParams, err
 			return responses.ResponseNewParams{}, err
 		}
 	}
-	tools, err := convertTools(req.Tools, imageTool, search)
+	tools, err := convertTools(req.Tools, imageTool, hosted)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
@@ -140,9 +143,28 @@ func rawItem(v map[string]any) responses.ResponseInputItemUnionParam {
 	return param.Override[responses.ResponseInputItemUnionParam](v)
 }
 
-// convertMessages converts the history. Server tool records are replayed only when the request has tool search on:
-// without it the API has nothing to resolve them against, and every tool is sent up front anyway.
-func convertMessages(messages []chat.Message, serverTools bool) (responses.ResponseInputParam, error) {
+// hostedTools are the tools that run on OpenAI's side in this request.
+type hostedTools struct {
+	// search is tool search, on when the request has deferred tools.
+	search bool
+	// video is video_read, on with Config.VideoInput.
+	video bool
+}
+
+// replays reports whether the record of a server tool item can be sent back: only when the request has that tool,
+// as the API has nothing to resolve it against otherwise.
+func (h hostedTools) replays(itemType string) bool {
+	switch {
+	case strings.HasPrefix(itemType, "tool_search_"):
+		return h.search
+	case strings.HasPrefix(itemType, "video_"):
+		return h.video
+	}
+	return false
+}
+
+// convertMessages converts the history. Server tool records are replayed only when the request has their tool, see hostedTools.replays.
+func convertMessages(messages []chat.Message, hosted hostedTools) (responses.ResponseInputParam, error) {
 	var items responses.ResponseInputParam
 	var generated []map[string]any
 	// Generated images in assistant messages cannot be replayed as assistant content (statelessly, image_generation_call refers to a
@@ -168,7 +190,7 @@ func convertMessages(messages []chat.Message, serverTools bool) (responses.Respo
 			}
 		case chat.RoleAssistant:
 			flush()
-			assistant, images := assistantItems(i, m, serverTools)
+			assistant, images := assistantItems(i, m, hosted)
 			items = append(items, assistant...)
 			generated = images
 		case chat.RoleTool:
@@ -204,9 +226,9 @@ func userContent(blocks []chat.ContentBlock) ([]map[string]any, error) {
 	return content, nil
 }
 
-// mediaPart converts a media block into Responses input content: input_image for images, input_audio for audio and
-// input_file for everything else, by uploaded file ID, inline or by URL. Audio URLs must be data URLs, so the server
-// rejects audio given by any other URL.
+// mediaPart converts a media block into Responses input content: input_image for images, input_audio for audio,
+// input_video_reference for videos and input_file for everything else, by uploaded file ID, inline or by URL. Audio URLs
+// must be data URLs, so the server rejects audio given by any other URL; a video must be uploaded, or it becomes a note.
 func mediaPart(block chat.ContentBlock) map[string]any {
 	if block.File != nil {
 		if block.IsImage() {
@@ -215,7 +237,14 @@ func mediaPart(block chat.ContentBlock) map[string]any {
 		if block.IsAudio() {
 			return map[string]any{"type": "input_audio", "file_id": block.File.ID}
 		}
+		if block.IsVideo() {
+			return map[string]any{"type": "input_video_reference", "execution": "server", "file_id": block.File.ID}
+		}
 		return map[string]any{"type": "input_file", "file_id": block.File.ID}
+	}
+	if block.IsVideo() {
+		// video_read reads uploaded files only.
+		return map[string]any{"type": "input_text", "text": fmt.Sprintf("(video omitted: only uploaded videos can be read: %s)", mediaName(block))}
 	}
 	inline := len(block.Data) > 0
 	source := block.URL
@@ -236,6 +265,14 @@ func mediaPart(block chat.ContentBlock) map[string]any {
 		name = "file"
 	}
 	return map[string]any{"type": "input_file", "filename": name, "file_data": source}
+}
+
+// mediaName describes a media block in a note: its name and MIME type, or the type alone.
+func mediaName(block chat.ContentBlock) string {
+	if block.Name == "" {
+		return block.MIMEType
+	}
+	return block.Name + ", " + block.MIMEType
 }
 
 // toolOutput converts a tool result into the output of function_call_output: a string for plain text, a content array when there is media.
@@ -271,7 +308,7 @@ func toolOutput(blocks []chat.ContentBlock) (any, error) {
 // assistantItems rebuilds Responses input items from an assistant message in block order, and returns generated images that must be replayed separately.
 // Stateless replay relies on block signatures: thinking blocks keep the full reasoning item, text blocks keep the message id and phase,
 // and tool call blocks keep the item id of the function_call.
-func assistantItems(msgIndex int, m chat.Message, serverTools bool) ([]responses.ResponseInputItemUnionParam, []map[string]any) {
+func assistantItems(msgIndex int, m chat.Message, hosted hostedTools) ([]responses.ResponseInputItemUnionParam, []map[string]any) {
 	var items []responses.ResponseInputItemUnionParam
 	var images []map[string]any
 	for blockIndex, block := range m.Content {
@@ -319,7 +356,7 @@ func assistantItems(msgIndex int, m chat.Message, serverTools bool) ([]responses
 		case chat.ContentTypeMedia:
 			images = append(images, mediaPart(block))
 		case chat.ContentTypeServerTool:
-			if serverTools && len(block.Raw) > 0 {
+			if hosted.replays(block.Name) && len(block.Raw) > 0 {
 				items = append(items, param.Override[responses.ResponseInputItemUnionParam](block.Raw))
 			}
 		}
@@ -346,8 +383,8 @@ func imageGenerationTool(opts chat.ImageOptions) (map[string]any, error) {
 }
 
 // convertTools converts the tools. With tool search on, deferred functions are marked defer_loading and the hosted
-// tool_search is appended after them, so turning it on leaves the order of the other tools unchanged.
-func convertTools(defs []chat.ToolDef, imageTool map[string]any, search bool) ([]responses.ToolUnionParam, error) {
+// tool_search is appended after them, so turning it on leaves the order of the other tools unchanged; video_read comes last.
+func convertTools(defs []chat.ToolDef, imageTool map[string]any, hosted hostedTools) ([]responses.ToolUnionParam, error) {
 	var out []responses.ToolUnionParam
 	for _, def := range defs {
 		var schema map[string]any
@@ -363,16 +400,19 @@ func convertTools(defs []chat.ToolDef, imageTool map[string]any, search bool) ([
 		if def.Description != "" {
 			tool["description"] = def.Description
 		}
-		if search && def.Deferred {
+		if hosted.search && def.Deferred {
 			tool["defer_loading"] = true
 		}
 		out = append(out, param.Override[responses.ToolUnionParam](tool))
 	}
-	if search {
+	if hosted.search {
 		out = append(out, param.Override[responses.ToolUnionParam](map[string]any{"type": "tool_search"}))
 	}
 	if imageTool != nil {
 		out = append(out, param.Override[responses.ToolUnionParam](imageTool))
+	}
+	if hosted.video {
+		out = append(out, param.Override[responses.ToolUnionParam](map[string]any{"type": "video_read", "execution": "server"}))
 	}
 	return out, nil
 }

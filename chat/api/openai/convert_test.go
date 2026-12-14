@@ -391,3 +391,42 @@ func TestBuildParamsNoAudio(t *testing.T) {
 		t.Fatalf("audio and video should become notes and the image stay: %s", got)
 	}
 }
+
+// With VideoInput an uploaded video becomes a reference read by video_read, other videos a note, and the video_read
+// records are replayed only while the tool is on.
+func TestBuildParamsVideoInput(t *testing.T) {
+	record := chat.ContentBlock{Type: chat.ContentTypeServerTool, Name: "video_read_call",
+		Raw: json.RawMessage(`{"type":"video_read_call","id":"vr_1","call_id":"c9","status":"completed","execution":"server","file_id":"file-video"}`)}
+	req := chat.Request{Messages: []chat.Message{
+		{Role: chat.RoleUser, Content: []chat.ContentBlock{
+			chat.MediaFile(chat.FileRef{Scope: "openai", ID: "file-video"}, "video/mp4"),
+			chat.Media([]byte("....ftypisom")).WithMIME("video/mp4").WithName("clip.mp4"),
+		}},
+		{Role: chat.RoleAssistant, Provider: "openai", API: API, Model: "gpt-6-luna", Content: []chat.ContentBlock{record, chat.Text("A red square.")}},
+		chat.NewUserTextMessage("And then?"),
+	}}
+
+	params, err := mustNew(Config{Model: luna, VideoInput: true}).buildParams(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := marshal(t, params)
+	for _, want := range []string{
+		`{"execution":"server","file_id":"file-video","type":"input_video_reference"}`,
+		`(video omitted: only uploaded videos can be read: clip.mp4, video/mp4)`,
+		`"call_id":"c9"`,
+		`{"execution":"server","type":"video_read"}`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s: %s", want, got)
+		}
+	}
+
+	params, err = mustNew(Config{Model: luna}).buildParams(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := marshal(t, params); strings.Contains(got, "video_read") || strings.Contains(got, "input_video_reference") || !strings.Contains(got, "video/mp4") {
+		t.Fatalf("without VideoInput videos should be notes and no video_read sent or replayed: %s", got)
+	}
+}

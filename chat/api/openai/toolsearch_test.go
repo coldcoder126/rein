@@ -122,3 +122,20 @@ func TestLoadedFunctionCallKeepsItsNamespace(t *testing.T) {
 		t.Fatalf("the function call should be replayed with its id and namespace: %s", input[1])
 	}
 }
+
+// The items of a server-side video read are kept whole, as their frames and audio must be replayed unchanged.
+func TestStreamKeepsVideoReadItems(t *testing.T) {
+	const readCall = `{"id":"vr_1","type":"video_read_call","call_id":"c1","status":"completed","execution":"server","file_id":"file-video","start_seconds":0,"end_seconds":4,"modalities":["frames"],"frames":{"fps":1}}`
+	const readOutput = `{"id":"vro_1","type":"video_read_call_output","call_id":"c1","status":"completed","execution":"server","output":{"frames":[{"image_url":"data:image/jpeg;base64,AA==","timestamp_seconds":0}]}}`
+	client := newTestClient(t, Config{Model: plain, VideoInput: true}, serveEvents(
+		ev("response.created", created),
+		ev("response.output_item.done", `"output_index":0,"item":`+readCall),
+		ev("response.output_item.done", `"output_index":1,"item":`+readOutput),
+		completed(readCall+","+readOutput),
+	))
+	events := run(t, client)
+	msg := events[len(events)-1].Message
+	if len(msg.Content) != 2 || msg.Content[0].Name != "video_read_call" || string(msg.Content[1].Raw) != readOutput {
+		t.Fatalf("video read items should be kept whole: %+v", msg.Content)
+	}
+}
