@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/openai/openai-go/v3/packages/param"
-	"github.com/openai/openai-go/v3/responses"
-	"github.com/openai/openai-go/v3/shared"
+	"github.com/openai/openai-go/v4/packages/param"
+	"github.com/openai/openai-go/v4/responses"
+	"github.com/openai/openai-go/v4/shared"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -29,12 +29,15 @@ func (c *Client) buildParams(req chat.Request) (responses.ResponseNewParams, err
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
+	// The system prompt goes in a developer message rather than in instructions: a prefix in instructions is never cached.
+	if strings.TrimSpace(req.SystemPrompt) != "" {
+		input = slices.Insert(input, 0, rawItem(map[string]any{
+			"type": "message", "role": "developer", "content": []map[string]any{{"type": "input_text", "text": req.SystemPrompt}},
+		}))
+	}
 	params := responses.ResponseNewParams{
 		Model: shared.ResponsesModel(c.cfg.Model.Name),
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: input},
-	}
-	if strings.TrimSpace(req.SystemPrompt) != "" {
-		params.Instructions = param.NewOpt(req.SystemPrompt)
 	}
 
 	maxTokens := req.MaxTokens
@@ -68,6 +71,10 @@ func (c *Client) buildParams(req chat.Request) (responses.ResponseNewParams, err
 			extra["include"] = []string{"reasoning.encrypted_content"}
 		}
 	}
+	if req.CacheKey != "" {
+		params.PromptCacheKey = param.NewOpt(req.CacheKey)
+	}
+	c.setPromptCache(&params, req.CacheRetention)
 	if !c.compat.NoReasoning {
 		reasoning := map[string]any{"summary": "auto"}
 		switch req.Reasoning {
@@ -109,6 +116,24 @@ func (c *Client) buildParams(req chat.Request) (responses.ResponseNewParams, err
 	}
 	params.Tools = tools
 	return params, nil
+}
+
+// setPromptCache maps the cache retention. Caching is automatic on OpenAI: the default (short) sends nothing, long asks
+// for the longer lifetime, and none turns caching off where the model allows it, to avoid paying for cache writes.
+func (c *Client) setPromptCache(params *responses.ResponseNewParams, retention chat.CacheRetention) {
+	if c.compat.LegacyPromptCache {
+		if retention == chat.CacheRetentionLong {
+			params.PromptCacheRetention = responses.ResponseNewParamsPromptCacheRetention24h
+		}
+		return
+	}
+	switch retention {
+	case chat.CacheRetentionLong:
+		params.PromptCacheOptions = responses.ResponseNewParamsPromptCacheOptions{Ttl: "12h"}
+	case chat.CacheRetentionNone:
+		// Explicit mode with no breakpoints in the request means no cache is read or written.
+		params.PromptCacheOptions = responses.ResponseNewParamsPromptCacheOptions{Mode: "explicit"}
+	}
 }
 
 func rawItem(v map[string]any) responses.ResponseInputItemUnionParam {
@@ -179,12 +204,16 @@ func userContent(blocks []chat.ContentBlock) ([]map[string]any, error) {
 	return content, nil
 }
 
-// mediaPart converts a media block into Responses input content: input_image for images and input_file for everything else,
-// by uploaded file ID, inline or by URL.
+// mediaPart converts a media block into Responses input content: input_image for images, input_audio for audio and
+// input_file for everything else, by uploaded file ID, inline or by URL. Audio URLs must be data URLs, so the server
+// rejects audio given by any other URL.
 func mediaPart(block chat.ContentBlock) map[string]any {
 	if block.File != nil {
 		if block.IsImage() {
 			return map[string]any{"type": "input_image", "detail": "auto", "file_id": block.File.ID}
+		}
+		if block.IsAudio() {
+			return map[string]any{"type": "input_audio", "file_id": block.File.ID}
 		}
 		return map[string]any{"type": "input_file", "file_id": block.File.ID}
 	}
@@ -195,6 +224,9 @@ func mediaPart(block chat.ContentBlock) map[string]any {
 	}
 	if block.IsImage() {
 		return map[string]any{"type": "input_image", "detail": "auto", "image_url": source}
+	}
+	if block.IsAudio() {
+		return map[string]any{"type": "input_audio", "audio_url": source}
 	}
 	if !inline {
 		return map[string]any{"type": "input_file", "file_url": source}

@@ -58,7 +58,7 @@ const (
 
 func completed(outputs string) sseEvent {
 	return ev("response.completed", fmt.Sprintf(
-		`"response":{"id":"resp_1","model":"gpt-real","status":"completed","output":[%s],"usage":{"input_tokens":20,"output_tokens":8,"total_tokens":28,"input_tokens_details":{"cached_tokens":5},"output_tokens_details":{"reasoning_tokens":3}}}`, outputs))
+		`"response":{"id":"resp_1","model":"gpt-real","status":"completed","output":[%s],"usage":{"input_tokens":20,"output_tokens":8,"total_tokens":28,"input_tokens_details":{"cached_tokens":5,"cache_write_tokens":4},"output_tokens_details":{"reasoning_tokens":3}}}`, outputs))
 }
 
 func TestStreamFullResponseWithAllItemTypes(t *testing.T) {
@@ -120,7 +120,7 @@ func TestStreamFullResponseWithAllItemTypes(t *testing.T) {
 	if msg.ResponseID != "resp_1" || msg.ResponseModel != "gpt-real" || msg.Provider != "openai" {
 		t.Fatalf("wrong response metadata: %+v", msg)
 	}
-	if msg.Usage.Input != 15 || msg.Usage.CacheRead != 5 || msg.Usage.Output != 8 || msg.Usage.TotalTokens != 28 {
+	if msg.Usage.Input != 11 || msg.Usage.CacheRead != 5 || msg.Usage.CacheWrite != 4 || msg.Usage.Output != 8 || msg.Usage.TotalTokens != 28 {
 		t.Fatalf("wrong usage: %+v", msg.Usage)
 	}
 }

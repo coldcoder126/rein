@@ -40,7 +40,7 @@ func TestBuildParamsBasics(t *testing.T) {
 	}
 	got := marshal(t, params)
 	for _, want := range []string{
-		`"model":"gpt-6-luna"`, `"instructions":"系统提示"`, `"store":false`, `"temperature":0`,
+		`"model":"gpt-6-luna"`, `"input":[{"content":[{"text":"系统提示","type":"input_text"}],"role":"developer","type":"message"}`, `"store":false`, `"temperature":0`,
 		`"max_output_tokens":16`, `"type":"function"`, `"name":"search"`, `"additionalProperties":false`,
 		`"role":"user"`, `"type":"input_text"`,
 	} {
@@ -264,7 +264,7 @@ func TestBuildParamsStructuredOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := marshal(t, params); strings.Contains(got, "json_schema") || !strings.Contains(got, `JSON Schema:\n\n{\"type\":\"object\"}`) {
-		t.Fatalf("without support the schema should go into instructions: %s", got)
+		t.Fatalf("without support the schema should go into the system prompt: %s", got)
 	}
 }
 
@@ -302,6 +302,8 @@ func TestConvertMediaKinds(t *testing.T) {
 			chat.Media([]byte("%PDF-1.7 正文")).WithName("合同.pdf"),
 			chat.MediaURL("https://example.com/b.pdf"),
 			chat.Media([]byte("a,b")).WithName("数据.csv"),
+			chat.Media([]byte("ID3 录音")).WithMIME("audio/mpeg"),
+			chat.MediaFile(chat.FileRef{Scope: "openai", ID: "file-audio"}, "audio/wav"),
 		}},
 		{Role: chat.RoleAssistant, Provider: "other", Content: []chat.ContentBlock{{Type: chat.ContentTypeToolCall, ToolCall: &chat.ToolCall{ID: "c1", Name: "export"}}}},
 		{Role: chat.RoleTool, ToolCallID: "c1", Content: []chat.ContentBlock{chat.Text("已导出"), chat.Media([]byte("%PDF-1.7 报表")).WithName("报表.pdf")}},
@@ -316,6 +318,7 @@ func TestConvertMediaKinds(t *testing.T) {
 		`"file_url":"https://example.com/b.pdf"`,
 		`"filename":"数据.csv","type":"input_file"`, `"file_data":"data:text/csv;base64,`,
 		`"filename":"报表.pdf"`,
+		`{"audio_url":"data:audio/mpeg;base64,`, `{"file_id":"file-audio","type":"input_audio"}`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %s:\n%s", want, got)
@@ -336,5 +339,39 @@ func TestBuildParamsReasoningIsTheDefault(t *testing.T) {
 	got = marshal(t, mustParams(t, mustNew(Config{Model: Model{Name: "m", MaxOutputTokens: 500, Compat: Compat{NoReasoning: true}}}), req))
 	if strings.Contains(got, `"reasoning"`) || strings.Contains(got, `"include"`) || !strings.Contains(got, `"max_output_tokens":500`) {
 		t.Fatalf("NoReasoning should send no reasoning parameters, and the model limit is the default: %s", got)
+	}
+}
+
+// The cache key is passed on; retention maps to prompt_cache_options, or to prompt_cache_retention on older models.
+func TestBuildParamsPromptCache(t *testing.T) {
+	cases := []struct {
+		name      string
+		model     Model
+		opts      chat.Options
+		want, not []string
+	}{
+		{"default", luna, chat.Options{}, nil, []string{`prompt_cache`}},
+		{"key", luna, chat.Options{CacheKey: "user-1"}, []string{`"prompt_cache_key":"user-1"`}, []string{`prompt_cache_options`}},
+		{"long", luna, chat.Options{CacheRetention: chat.CacheRetentionLong}, []string{`"prompt_cache_options":{"ttl":"12h"}`}, []string{`prompt_cache_retention`}},
+		{"none", luna, chat.Options{CacheRetention: chat.CacheRetentionNone}, []string{`"prompt_cache_options":{"mode":"explicit"}`}, nil},
+		{"legacy long", legacy, chat.Options{CacheRetention: chat.CacheRetentionLong}, []string{`"prompt_cache_retention":"24h"`}, []string{`prompt_cache_options`}},
+		{"legacy none", legacy, chat.Options{CacheRetention: chat.CacheRetentionNone}, nil, []string{`prompt_cache`}},
+	}
+	for _, tc := range cases {
+		params, err := mustNew(Config{Model: tc.model}).buildParams(chat.Request{Options: tc.opts, Messages: []chat.Message{chat.NewUserTextMessage("hi")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := marshal(t, params)
+		for _, want := range tc.want {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%s: missing %s: %s", tc.name, want, got)
+			}
+		}
+		for _, unwanted := range tc.not {
+			if strings.Contains(got, unwanted) {
+				t.Fatalf("%s: should not send %s: %s", tc.name, unwanted, got)
+			}
+		}
 	}
 }

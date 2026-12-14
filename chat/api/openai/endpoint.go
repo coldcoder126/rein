@@ -42,6 +42,9 @@ type Compat struct {
 	// NoToolSearch means there is no hosted tool search (it needs gpt-5.4 or later), so deferred tools
 	// (chat.ToolDef.Deferred) are sent up front.
 	NoToolSearch bool
+	// LegacyPromptCache is for models before gpt-5.6, which lack prompt_cache_options: CacheRetentionLong becomes
+	// prompt_cache_retention "24h" and CacheRetentionNone has no effect.
+	LegacyPromptCache bool
 }
 
 // merge returns what is lacking in either c or other.
@@ -52,5 +55,6 @@ func (c Compat) merge(other Compat) Compat {
 		NoStoreParams:      c.NoStoreParams || other.NoStoreParams,
 		NoStructuredOutput: c.NoStructuredOutput || other.NoStructuredOutput,
 		NoToolSearch:       c.NoToolSearch || other.NoToolSearch,
+		LegacyPromptCache:  c.LegacyPromptCache || other.LegacyPromptCache,
 	}
 }

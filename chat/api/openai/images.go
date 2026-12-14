@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	goopenai "github.com/openai/openai-go/v3"
+	goopenai "github.com/openai/openai-go/v4"
 
 	"github.com/coldcoder126/rein/chat"
 )

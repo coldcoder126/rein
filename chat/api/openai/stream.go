@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/responses"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -217,10 +217,12 @@ func (s *streamState) responseEnded(event responses.ResponseStreamEventUnion) bo
 	}
 	usage := resp.Usage
 	cached := int(usage.InputTokensDetails.CachedTokens)
+	written := int(usage.InputTokensDetails.CacheWriteTokens)
 	s.b.SetUsage(chat.Usage{
-		Input:       int(usage.InputTokens) - cached,
+		Input:       int(usage.InputTokens) - cached - written,
 		Output:      int(usage.OutputTokens),
 		CacheRead:   cached,
+		CacheWrite:  written,
 		TotalTokens: int(usage.TotalTokens),
 	})
 	return true

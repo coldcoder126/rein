@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
-	goopenai "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	goopenai "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -55,17 +57,24 @@ type Client struct {
 	// compat is what the endpoint or the model lacks.
 	compat Compat
 	info   chat.ModelInfo
+	// plainHTTP is set when BaseURL is a loopback http address, which the SDK accepts only when asked.
+	plainHTTP bool
 }
 
-// New creates a Responses API chat.Client. It returns an error when cfg.Model.Name is empty.
+// New creates a Responses API chat.Client. It returns an error when cfg.Model.Name is empty, or when
+// cfg.Endpoint.BaseURL uses plain http for anything but a loopback address: the SDK sends credentials only over https.
 func New(cfg Config) (*Client, error) {
 	if cfg.Model.Name == "" {
 		return nil, errors.New("openai: Config.Model.Name must not be empty")
 	}
+	plainHTTP, err := plainHTTPBaseURL(cfg.Endpoint.BaseURL)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.Endpoint.Provider == "" {
 		cfg.Endpoint.Provider = providerName
 	}
-	c := &Client{cfg: cfg, compat: cfg.Endpoint.Compat.merge(cfg.Model.Compat)}
+	c := &Client{cfg: cfg, compat: cfg.Endpoint.Compat.merge(cfg.Model.Compat), plainHTTP: plainHTTP}
 	c.info = chat.ModelInfo{
 		Provider:         cfg.Endpoint.Provider,
 		API:              API,
@@ -98,6 +107,10 @@ func (c *Client) newSDKClient(ctx context.Context) (goopenai.Client, error) {
 	if c.cfg.Endpoint.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(c.cfg.Endpoint.BaseURL))
 	}
+	if c.plainHTTP {
+		// The SDK then sends these requests over a direct connection that skips the configured HTTP client.
+		opts = append(opts, option.WithUnsafeAllowHTTP())
+	}
 	if hc := c.cfg.HTTPHooks.HTTPClient(c.cfg.HTTPClient); hc != nil {
 		opts = append(opts, option.WithHTTPClient(hc))
 	}
@@ -111,6 +124,24 @@ func (c *Client) newSDKClient(ctx context.Context) (goopenai.Client, error) {
 		opts = append(opts, option.WithHeader(k, v))
 	}
 	return goopenai.NewClient(opts...), nil
+}
+
+// plainHTTPBaseURL reports whether baseURL is a loopback http address, and rejects any other http address.
+func plainHTTPBaseURL(baseURL string) (bool, error) {
+	if baseURL == "" {
+		return false, nil
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false, fmt.Errorf("openai: invalid Endpoint.BaseURL: %w", err)
+	}
+	if u.Scheme != "http" {
+		return false, nil
+	}
+	if ip := net.ParseIP(u.Hostname()); strings.EqualFold(u.Hostname(), "localhost") || (ip != nil && ip.IsLoopback()) {
+		return true, nil
+	}
+	return false, fmt.Errorf("openai: Endpoint.BaseURL %q must use https; plain http is only allowed for loopback addresses", baseURL)
 }
 
 func (c *Client) wrapError(ctx context.Context, err error) *chat.Error {

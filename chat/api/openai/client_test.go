@@ -31,3 +31,16 @@ func TestInfoImageReplayFollowsTextOnly(t *testing.T) {
 		t.Fatal("ImageOutput should be off with TextOnly")
 	}
 }
+
+// The SDK sends credentials only over https, so plain http is accepted only for loopback addresses.
+func TestNewChecksPlainHTTPBaseURL(t *testing.T) {
+	for url, ok := range map[string]bool{
+		"https://api.example.com/v1": true, "http://127.0.0.1:8080/v1": true, "http://localhost/v1": true, "http://[::1]:9/v1": true,
+		"http://45.32.49.126:8080/v1": false, "http://api.example.com/v1": false,
+	} {
+		_, err := New(Config{Model: luna, Endpoint: Endpoint{BaseURL: url}})
+		if (err == nil) != ok {
+			t.Fatalf("%s: got %v, want ok=%v", url, err, ok)
+		}
+	}
+}

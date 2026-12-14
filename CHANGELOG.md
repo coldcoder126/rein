@@ -2,6 +2,23 @@
 
 Breaking changes and notable additions per release. Before v1 any release may break the API.
 
+## Unreleased
+
+### Added
+
+- `chat.Options.CacheKey` is sent as OpenAI's `prompt_cache_key`; other providers ignore it.
+- OpenAI: `CacheRetention` maps to `prompt_cache_options` (gpt-5.6 and later): `long` keeps the cache 12 hours, `none` neither reads nor writes it. Older models set `Compat.LegacyPromptCache`, where `long` is `prompt_cache_retention: 24h`.
+- OpenAI: cache write tokens are reported in `Usage.CacheWrite`.
+- OpenAI: audio is sent as `input_audio` (inline data or an uploaded file), for models with native audio input such as gpt-6.3-astra.
+
+### Breaking
+
+- OpenAI: built on openai-go v4. A plain http `Endpoint.BaseURL` is rejected by `New` unless it is a loopback address, as the SDK sends credentials only over https; such loopback requests skip the configured HTTP client.
+
+### Fixed
+
+- OpenAI: the system prompt is sent as a developer message instead of `instructions`, where it was never cached; on gpt-6.3-astra, multi-turn requests went from no cache hits to reading the whole previous prefix.
+
 ## v0.3.3 (2026-12-13)
 
 ### Added

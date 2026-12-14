@@ -106,9 +106,9 @@ type CacheRetention string
 
 const (
 	CacheRetentionNone CacheRetention = "none"
-	// CacheRetentionShort is the default (5 minutes on Anthropic).
+	// CacheRetentionShort is the default (5 minutes on Anthropic, 30 minutes on OpenAI).
 	CacheRetentionShort CacheRetention = "short"
-	// CacheRetentionLong uses the provider's long retention (1 hour on Anthropic, with more expensive writes).
+	// CacheRetentionLong uses the provider's long retention (1 hour on Anthropic, 12 hours on OpenAI), with more expensive writes.
 	CacheRetentionLong CacheRetention = "long"
 )
 
@@ -167,6 +167,9 @@ type Options struct {
 	Reasoning ReasoningLevel
 	// CacheRetention defaults to CacheRetentionShort when empty; providers without explicit caching ignore it.
 	CacheRetention CacheRetention
+	// CacheKey groups requests for prompt caching on providers that take a key (OpenAI's prompt_cache_key, which routes
+	// requests on older models and separates cache accounting on newer ones); others ignore it. Empty sends no key.
+	CacheKey string
 	// Image shapes generated images; see ImageOptions.
 	Image    ImageOptions
 	Metadata map[string]string
