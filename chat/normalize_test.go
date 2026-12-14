@@ -133,18 +133,39 @@ func TestNormalizeReplacesMediaForTextOnlyEndpoint(t *testing.T) {
 	}
 
 	media := targetModel
-	media.SupportsMedia = true
+	media.MediaInput = []string{"image/*", "application/pdf"}
 	odd := chat.Media([]byte{0, 1, 2}).WithName("数据.bin")
-	got := chat.NormalizeForModel([]chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{image, pdf, odd}}}, media)
+	audio := chat.Media([]byte("RIFF")).WithMIME("audio/wav")
+	got := chat.NormalizeForModel([]chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{image, pdf, odd, audio}}}, media)
+	if c := got[0].Content; c[0].Type != chat.ContentTypeMedia || c[1].Type != chat.ContentTypeMedia ||
+		!strings.Contains(c[2].Text, "application/octet-stream") || !strings.Contains(c[3].Text, "audio/wav") {
+		t.Fatalf("only the listed types should be kept: %+v", c)
+	}
+	media.MediaInput = []string{"*/*"}
+	got = chat.NormalizeForModel([]chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{image, pdf, odd, audio}}}, media)
 	for i, block := range got[0].Content {
 		if block.Type != chat.ContentTypeMedia {
-			t.Fatalf("an endpoint with media support should not filter by type, block %d changed: %+v", i, block)
+			t.Fatalf("*/* should accept every type, block %d changed: %+v", i, block)
 		}
 	}
 }
 
+func TestAcceptsMedia(t *testing.T) {
+	info := chat.ModelInfo{MediaInput: []string{"image/*", "application/pdf"}}
+	for mimeType, want := range map[string]bool{
+		"image/png": true, "IMAGE/JPEG": true, "application/pdf": true, "application/zip": false, "audio/wav": false, "": false,
+	} {
+		if info.AcceptsMedia(mimeType) != want {
+			t.Fatalf("AcceptsMedia(%q) should be %v", mimeType, want)
+		}
+	}
+	if (chat.ModelInfo{}).AcceptsMedia("image/png") {
+		t.Fatal("a text-only endpoint should accept no media")
+	}
+}
+
 func TestNormalizeUsesFilesOnlyWhereTheyCanBeRead(t *testing.T) {
-	target := chat.ModelInfo{Provider: "anthropic", Model: "claude", SupportsMedia: true, FileScope: "anthropic"}
+	target := chat.ModelInfo{Provider: "anthropic", Model: "claude", MediaInput: []string{"*/*"}, FileScope: "anthropic"}
 	file := func(scope string, expires time.Time) chat.FileRef {
 		return chat.FileRef{Scope: scope, ID: "file_1", ExpiresAt: expires}
 	}
@@ -178,7 +199,7 @@ func TestNormalizeUsesFilesOnlyWhereTheyCanBeRead(t *testing.T) {
 		})
 	}
 	if out := chat.NormalizeForModel([]chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{withURL.WithFile(file("", time.Time{}))}}},
-		chat.ModelInfo{SupportsMedia: true}); out[0].Content[0].File != nil {
+		chat.ModelInfo{MediaInput: []string{"*/*"}}); out[0].Content[0].File != nil {
 		t.Fatal("an endpoint without a file store should never use files")
 	}
 }

@@ -20,7 +20,7 @@ func TestCompatOfEndpointAndModelAdd(t *testing.T) {
 	if client.compat != want {
 		t.Fatalf("compat = %+v, want %+v", client.compat, want)
 	}
-	if info := client.Info(); info.SupportsMedia || info.StructuredOutput {
+	if info := client.Info(); len(info.MediaInput) > 0 || info.StructuredOutput {
 		t.Fatalf("Info should reflect what is lacking: %+v", info)
 	}
 }

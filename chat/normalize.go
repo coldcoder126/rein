@@ -31,7 +31,7 @@ func WithToolCallIDNormalizer(fn func(id string) string) NormalizeOption {
 //   - keeps server tool records only for the API that produced them;
 //   - drops thinking blocks from other models, signed, redacted or plain alike; tool call IDs can be normalized,
 //     and provider-private signatures on text and tool call blocks, valid only for the original model, are cleared across models;
-//   - when the target endpoint does not support media input (see ModelInfo.SupportsMedia), replaces media in user messages and tool results with a note;
+//   - replaces media the target endpoint does not accept (see ModelInfo.MediaInput) in user messages and tool results with a note;
 //     uploaded files the target cannot reach (another FileScope, or about to expire) fall back to the block's data or URL, or to a note;
 //   - when the target model cannot replay generated images, replaces images in assistant messages with placeholder text; otherwise keeps them, without signatures across models.
 func NormalizeForModel(msgs []Message, target ModelInfo, opts ...NormalizeOption) []Message {
@@ -174,7 +174,7 @@ func isPending(pending []ToolCall, id string) bool {
 	return false
 }
 
-// adaptMedia replaces media blocks with a note when the target does not accept media, and otherwise resolves their uploaded files;
+// adaptMedia replaces media blocks with a note when the target does not accept their type, and otherwise resolves their uploaded files;
 // it returns the blocks unchanged when there is no media.
 func adaptMedia(blocks []ContentBlock, target ModelInfo, now time.Time) []ContentBlock {
 	if !slices.ContainsFunc(blocks, ContentBlock.IsMedia) {
@@ -183,7 +183,7 @@ func adaptMedia(blocks []ContentBlock, target ModelInfo, now time.Time) []Conten
 	out := make([]ContentBlock, len(blocks))
 	for i, block := range blocks {
 		if block.IsMedia() {
-			if target.SupportsMedia {
+			if target.AcceptsMedia(block.MIMEType) {
 				block = resolveFile(block, target.FileScope, now)
 			} else {
 				block = mediaPlaceholder(block)

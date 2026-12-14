@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"iter"
+	"strings"
 )
 
 // Usage holds the standard token usage of one model call.
@@ -35,9 +36,10 @@ type ModelInfo struct {
 	Model           string
 	MaxInputTokens  int
 	MaxOutputTokens int
-	// SupportsMedia reports whether the endpoint accepts media input. When false (a text-only endpoint), media blocks in user
-	// messages and tool results are replaced with a note before the request is sent. It does not distinguish media types: whether a type is accepted is up to the provider.
-	SupportsMedia bool
+	// MediaInput lists the MIME types of the media the endpoint accepts as input: exact types ("application/pdf"), type
+	// wildcards ("image/*") or "*/*" for any; empty for a text-only endpoint. Media of other types in user messages and tool
+	// results is replaced with a note before the request is sent (see NormalizeForModel).
+	MediaInput []string
 	// ImageOutput reports whether model-generated images in assistant messages can be replayed to this model;
 	// when false, replaying history replaces those images with placeholder text.
 	ImageOutput bool
@@ -49,6 +51,17 @@ type ModelInfo struct {
 	FileScope string
 	// ImageLimits are the image specs the model accepts, for callers that process images with imageproc; zero fields use the defaults.
 	ImageLimits ImageLimits
+}
+
+// AcceptsMedia reports whether the endpoint accepts media of the given MIME type as input; see MediaInput.
+func (m ModelInfo) AcceptsMedia(mimeType string) bool {
+	kind, _, _ := strings.Cut(mimeType, "/")
+	for _, pattern := range m.MediaInput {
+		if pattern == "*/*" || strings.EqualFold(pattern, mimeType) || strings.EqualFold(pattern, kind+"/*") {
+			return true
+		}
+	}
+	return false
 }
 
 // ImageLimits describe the image specs a model accepts.

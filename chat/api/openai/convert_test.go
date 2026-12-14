@@ -91,7 +91,7 @@ func TestBuildParamsReasoningImageGenerationAndDisabledStoreParams(t *testing.T)
 	}
 
 	info := mustNew(Config{Model: plain, ImageGeneration: true}).Info()
-	if !info.ImageOutput || !info.SupportsMedia {
+	if !info.ImageOutput || !info.AcceptsMedia("image/png") {
 		t.Fatalf("Info should reflect image capabilities: %+v", info)
 	}
 }
@@ -373,5 +373,21 @@ func TestBuildParamsPromptCache(t *testing.T) {
 				t.Fatalf("%s: should not send %s: %s", tc.name, unwanted, got)
 			}
 		}
+	}
+}
+
+// A model without audio input gets a note for audio, while images are still sent; video has no input content at all.
+func TestBuildParamsNoAudio(t *testing.T) {
+	client := mustNew(Config{Model: Model{Name: "gpt-6-luna", Compat: Compat{NoAudio: true}}})
+	params, err := client.buildParams(chat.Request{Messages: []chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{
+		chat.Media([]byte("RIFF")).WithMIME("audio/wav"), chat.MediaURL("https://example.com/a.png"), chat.MediaURL("https://example.com/b.mp4"),
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := marshal(t, params.Input)
+	if strings.Contains(got, "input_audio") || !strings.Contains(got, "audio/wav") || !strings.Contains(got, `"type":"input_image"`) ||
+		strings.Contains(got, `"file_url":"https://example.com/b.mp4"`) || !strings.Contains(got, "video/mp4") {
+		t.Fatalf("audio and video should become notes and the image stay: %s", got)
 	}
 }

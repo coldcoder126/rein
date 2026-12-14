@@ -9,10 +9,14 @@ Breaking changes and notable additions per release. Before v1 any release may br
 - `chat.Options.CacheKey` is sent as OpenAI's `prompt_cache_key`; other providers ignore it.
 - OpenAI: `CacheRetention` maps to `prompt_cache_options` (gpt-5.6 and later): `long` keeps the cache 12 hours, `none` neither reads nor writes it. Older models set `Compat.LegacyPromptCache`, where `long` is `prompt_cache_retention: 24h`.
 - OpenAI: cache write tokens are reported in `Usage.CacheWrite`.
-- OpenAI: audio is sent as `input_audio` (inline data or an uploaded file), for models with native audio input such as gpt-6.3-astra.
+- OpenAI: audio is sent as `input_audio` (inline data or an uploaded file), for models with native audio input such as gpt-6.3-astra; models without it set `Compat.NoAudio`.
+- `chat.ModelInfo.MediaInput` lists the media types an endpoint accepts, and `AcceptsMedia` checks one; media of other types becomes a note, so a session with audio or video can switch to a model without them.
 
 ### Breaking
 
+- `chat.ModelInfo.SupportsMedia` is replaced by `MediaInput`; custom `chat.Client` implementations list the types they accept.
+- Anthropic: audio, video and other types without a Messages API input become a note instead of failing with `invalid_request`.
+- OpenAI: video becomes a note, as the Responses API has no video input content.
 - OpenAI: built on openai-go v4. A plain http `Endpoint.BaseURL` is rejected by `New` unless it is a loopback address, as the SDK sends credentials only over https; such loopback requests skip the configured HTTP client.
 
 ### Fixed

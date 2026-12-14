@@ -107,7 +107,7 @@ func New(cfg Config) (*Client, error) {
 		Model:            cfg.Model.Name,
 		MaxInputTokens:   cfg.Model.MaxInputTokens,
 		MaxOutputTokens:  cfg.Model.MaxOutputTokens,
-		SupportsMedia:    !c.compat.NoMedia,
+		MediaInput:       c.mediaInput(),
 		StructuredOutput: !c.compat.NoStructuredOutput,
 		FileScope:        c.fileScope(),
 		ImageLimits:      chat.DefaultImageLimits,
@@ -168,4 +168,12 @@ func (c *Client) wrapError(ctx context.Context, err error) *chat.Error {
 		ce.Message = c.cfg.Endpoint.Provider
 	}
 	return ce
+}
+
+// mediaInput lists the media the Messages API takes as input: images, PDFs and text files (inline only).
+func (c *Client) mediaInput() []string {
+	if c.compat.NoMedia {
+		return nil
+	}
+	return []string{"image/*", "application/pdf", "text/*"}
 }

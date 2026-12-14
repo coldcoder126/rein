@@ -72,7 +72,7 @@ func New(cfg Config) (*Client, error) {
 		Model:            cfg.Model.Name,
 		MaxInputTokens:   cfg.Model.MaxInputTokens,
 		MaxOutputTokens:  cfg.Model.MaxOutputTokens,
-		SupportsMedia:    true,
+		MediaInput:       []string{"*/*"},
 		StructuredOutput: true,
 		ImageOutput:      cfg.ImageGeneration,
 		FileScope:        c.fileScope(),

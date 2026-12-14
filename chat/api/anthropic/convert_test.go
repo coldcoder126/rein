@@ -240,17 +240,23 @@ func TestConvertMediaKinds(t *testing.T) {
 		t.Fatalf("should have four document blocks (two PDFs, one text, one in the tool result): %s", got)
 	}
 
-	// Media the Messages API has no input for: neither replaced nor dropped, but a clear error for the caller to handle.
-	for name, block := range map[string]chat.ContentBlock{
-		"音频":          chat.Media([]byte("ID3\x03\x00\x00\x00\x00\x00\x00")).WithName("录音.mp3"),
-		"text by URL": chat.MediaURL("https://example.com/notes.md"),
-		"未知类型":        chat.Media([]byte{0, 1, 2, 3}),
-	} {
-		_, err := client.buildParams(chat.Request{Messages: []chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{block}}}})
-		var ce *chat.Error
-		if !errors.As(err, &ce) || ce.Kind != chat.KindInvalidRequest || !strings.Contains(ce.Message, block.MIMEType) {
-			t.Fatalf("%s: should return an invalid_request error naming the type: %v", name, err)
-		}
+	// Types the Messages API has no input for become a note, so history with them still works after switching models.
+	params, err = client.buildParams(chat.Request{Messages: []chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{
+		chat.Media([]byte("ID3\x03\x00\x00\x00\x00\x00\x00")).WithName("录音.mp3"), chat.Media([]byte{0, 1, 2, 3}),
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(params.Messages)
+	if got := string(raw); !strings.Contains(got, "录音.mp3, audio/mpeg") || !strings.Contains(got, "application/octet-stream") {
+		t.Fatalf("unsupported types should become notes: %s", got)
+	}
+
+	// A text file by URL is the one case the type cannot tell: the Messages API only takes text inline.
+	_, err = client.buildParams(chat.Request{Messages: []chat.Message{{Role: chat.RoleUser, Content: []chat.ContentBlock{chat.MediaURL("https://example.com/notes.md")}}}})
+	var ce *chat.Error
+	if !errors.As(err, &ce) || ce.Kind != chat.KindInvalidRequest || !strings.Contains(ce.Message, "text/markdown") {
+		t.Fatalf("a text file by URL should return an invalid_request error naming the type: %v", err)
 	}
 }
 

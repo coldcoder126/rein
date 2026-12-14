@@ -81,7 +81,7 @@ func New(cfg Config) (*Client, error) {
 		Model:            cfg.Model.Name,
 		MaxInputTokens:   cfg.Model.MaxInputTokens,
 		MaxOutputTokens:  cfg.Model.MaxOutputTokens,
-		SupportsMedia:    !c.compat.NoMedia,
+		MediaInput:       c.mediaInput(),
 		ImageOutput:      !c.compat.NoMedia,
 		StructuredOutput: !c.compat.NoStructuredOutput,
 		FileScope:        c.fileScope(),
@@ -124,6 +124,17 @@ func (c *Client) newSDKClient(ctx context.Context) (goopenai.Client, error) {
 		opts = append(opts, option.WithHeader(k, v))
 	}
 	return goopenai.NewClient(opts...), nil
+}
+
+// mediaInput lists the media the Responses API takes as input. Video is not among them: it has no input content of its own.
+func (c *Client) mediaInput() []string {
+	switch {
+	case c.compat.NoMedia:
+		return nil
+	case c.compat.NoAudio:
+		return []string{"image/*", "text/*", "application/*"}
+	}
+	return []string{"image/*", "audio/*", "text/*", "application/*"}
 }
 
 // plainHTTPBaseURL reports whether baseURL is a loopback http address, and rejects any other http address.

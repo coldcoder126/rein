@@ -31,6 +31,9 @@ type Model struct {
 type Compat struct {
 	// NoMedia means media input is not accepted; media is replaced with a note before the request is sent.
 	NoMedia bool
+	// NoAudio means audio input is not accepted (models without native audio, such as gpt-6-luna); audio is replaced with
+	// a note while other media is still sent.
+	NoAudio bool
 	// NoReasoning means the model is not a reasoning model and rejects the reasoning parameters: requests ask for no
 	// reasoning.summary and no encrypted reasoning content, and chat.Options.Reasoning is ignored.
 	NoReasoning bool
@@ -51,6 +54,7 @@ type Compat struct {
 func (c Compat) merge(other Compat) Compat {
 	return Compat{
 		NoMedia:            c.NoMedia || other.NoMedia,
+		NoAudio:            c.NoAudio || other.NoAudio,
 		NoReasoning:        c.NoReasoning || other.NoReasoning,
 		NoStoreParams:      c.NoStoreParams || other.NoStoreParams,
 		NoStructuredOutput: c.NoStructuredOutput || other.NoStructuredOutput,

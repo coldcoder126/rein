@@ -131,9 +131,9 @@ func mimeByExtension(name string) string {
 	return mimeType
 }
 
-// mediaPlaceholder returns the note that replaces a media block where the endpoint does not support media input.
+// mediaPlaceholder returns the note that replaces a media block whose type the endpoint does not accept.
 func mediaPlaceholder(b ContentBlock) ContentBlock {
-	return Text(fmt.Sprintf("(attachment omitted: this model does not accept media input: %s)", mediaDescription(b)))
+	return Text(fmt.Sprintf("(attachment omitted: this model does not accept this type of media: %s)", mediaDescription(b)))
 }
 
 // fileExpiryMargin is how long before FileRef.ExpiresAt a file is no longer used, so a request does not race the deletion.

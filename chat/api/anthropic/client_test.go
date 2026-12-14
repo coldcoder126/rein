@@ -25,7 +25,7 @@ func TestInfoDescribesEndpointAndModel(t *testing.T) {
 	if info.MaxInputTokens != 256_000 || info.MaxOutputTokens != 384_000 || info.Provider != "compat" || info.API != API || info.Model != "m" {
 		t.Fatalf("the endpoint should set the provider and the model its limits: %+v", info)
 	}
-	if !info.SupportsMedia || !info.StructuredOutput || info.FileScope != "" {
+	if !info.AcceptsMedia("application/pdf") || info.AcceptsMedia("audio/wav") || !info.StructuredOutput || info.FileScope != "" {
 		t.Fatalf("a model lacks nothing unless it says so, and a custom endpoint has no files: %+v", info)
 	}
 	if info := mustNew(Config{Model: Model{Name: "m"}}).Info(); info.MaxInputTokens != 0 || info.MaxOutputTokens != 0 {
@@ -82,10 +82,10 @@ func TestRepliesAndErrorsNameTheEndpointProvider(t *testing.T) {
 
 func TestInfoReportsImageSupport(t *testing.T) {
 	info := mustNew(Config{Model: sonnet55}).Info()
-	if !info.SupportsMedia || info.ImageLimits.MaxBytes == 0 {
+	if !info.AcceptsMedia("image/png") || info.ImageLimits.MaxBytes == 0 {
 		t.Fatalf("should support media by default and give image specs: %+v", info)
 	}
-	if mustNew(Config{Model: sonnet55, Endpoint: Endpoint{Compat: Compat{NoMedia: true}}}).Info().SupportsMedia {
+	if mustNew(Config{Model: sonnet55, Endpoint: Endpoint{Compat: Compat{NoMedia: true}}}).Info().AcceptsMedia("image/png") {
 		t.Fatal("TextOnly should turn media support off")
 	}
 }
