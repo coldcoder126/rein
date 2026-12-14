@@ -45,7 +45,7 @@ type FileRef struct {
 	// Scope names the store the file lives in and must equal the target model's ModelInfo.FileScope for the file to be used;
 	// FileScopeLocal marks a file on the caller's machine instead.
 	Scope string `json:"scope"`
-	// ID is the provider's file ID; for Gemini it is the file URI.
+	// ID is the provider's file ID; for Gemini it is the file URI, and for a local file its path.
 	ID string `json:"id"`
 	// ExpiresAt is when the store deletes the file, zero for never; shortly before it the file is no longer used.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`

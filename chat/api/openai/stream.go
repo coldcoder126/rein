@@ -29,18 +29,15 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 			b.Fail(c.wrapError(ctx, err))
 			return
 		}
-		var paths map[string]string
-		var usage chat.Usage
 		for round := 0; ; round++ {
 			r := req
 			if round > 0 {
 				r.Messages = append(slices.Clip(req.Messages), b.Message())
 			}
-			state, ok := c.round(ctx, client, b, r, usage)
+			state, ok := c.round(ctx, client, b, r)
 			if !ok {
 				return
 			}
-			usage = state.usage
 			if !state.readsVideo() {
 				state.finish()
 				return
@@ -49,10 +46,7 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 				b.Fail(&chat.Error{Kind: chat.KindUnknown, Message: fmt.Sprintf("openai: the model was still reading videos after %d requests", maxVideoRounds)})
 				return
 			}
-			if paths == nil {
-				paths = localVideos(req.Messages)
-			}
-			for i, raw := range readVideos(ctx, c.cfg.VideoReader, state.videoCalls, paths) {
+			for i, raw := range readVideos(ctx, c.cfg.VideoReader, state.videoCalls, localVideos(req.Messages)) {
 				if !b.ServerTool(state.videoCalls[i].Type+"_output", raw) {
 					return
 				}
@@ -66,8 +60,8 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 	}
 }
 
-// round sends one request and reads its stream into b, adding its usage to usage. It returns false once b is finished.
-func (c *Client) round(ctx context.Context, client goopenai.Client, b *chat.Builder, req chat.Request, usage chat.Usage) (*streamState, bool) {
+// round sends one request and reads its stream into b. It returns false once b is finished.
+func (c *Client) round(ctx context.Context, client goopenai.Client, b *chat.Builder, req chat.Request) (*streamState, bool) {
 	params, err := c.buildParams(req)
 	if err != nil {
 		b.Fail(&chat.Error{Kind: chat.KindInvalidRequest, Err: err})
@@ -79,7 +73,6 @@ func (c *Client) round(ctx context.Context, client goopenai.Client, b *chat.Buil
 	defer stream.Close()
 
 	state := newStreamState(b, c.cfg.Endpoint.Provider)
-	state.usage = usage
 	if resp != nil {
 		state.requestID = resp.Header.Get("x-request-id")
 	}
@@ -159,8 +152,6 @@ type streamState struct {
 	// requestID is from the response headers and responseID from the stream; refusals report the first one known.
 	requestID, responseID string
 
-	// usage is the usage of this response added to that of the earlier ones of the same Stream call.
-	usage chat.Usage
 	// videoCalls are the video reads this response asks the client for, and functionCalls is set when it also calls functions.
 	videoCalls    []videoCall
 	functionCalls bool
@@ -266,14 +257,14 @@ func (s *streamState) responseEnded(event responses.ResponseStreamEventUnion) bo
 	usage := resp.Usage
 	cached := int(usage.InputTokensDetails.CachedTokens)
 	written := int(usage.InputTokensDetails.CacheWriteTokens)
-	s.usage = s.usage.Add(chat.Usage{
+	// Added to the usage of the earlier requests of the same Stream call, see Client.Stream.
+	s.b.SetUsage(s.b.Message().Usage.Add(chat.Usage{
 		Input:       int(usage.InputTokens) - cached - written,
 		Output:      int(usage.OutputTokens),
 		CacheRead:   cached,
 		CacheWrite:  written,
 		TotalTokens: int(usage.TotalTokens),
-	})
-	s.b.SetUsage(s.usage)
+	}))
 	return true
 }
 

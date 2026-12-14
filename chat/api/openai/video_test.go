@@ -78,7 +78,7 @@ func TestStreamAnswersVideoReads(t *testing.T) {
 	msg := events[len(events)-1].Message
 	var names []string
 	for _, block := range msg.Content {
-		names = append(names, cmpName(block))
+		names = append(names, blockName(block))
 	}
 	want := "video_metadata_call video_metadata_call video_metadata_call_output video_metadata_call_output video_read_call video_read_call_output text"
 	if got := strings.Join(names, " "); got != want || msg.TextContent() != "It turns blue." || msg.StopReason != chat.StopReasonStop {
@@ -109,7 +109,7 @@ func TestStreamAnswersVideoReads(t *testing.T) {
 	}
 }
 
-func cmpName(block chat.ContentBlock) string {
+func blockName(block chat.ContentBlock) string {
 	if block.Type == chat.ContentTypeServerTool {
 		return block.Name
 	}

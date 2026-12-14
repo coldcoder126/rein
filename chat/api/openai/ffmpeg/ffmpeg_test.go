@@ -13,7 +13,7 @@ import (
 )
 
 // testVideo makes a 4 second 320x240 video at 25 fps with a tone, or skips the test without ffmpeg.
-func testVideo(t *testing.T, audio bool) string {
+func testVideo(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg is not installed")
@@ -22,11 +22,8 @@ func testVideo(t *testing.T, audio bool) string {
 		t.Skip("ffprobe is not installed")
 	}
 	path := filepath.Join(t.TempDir(), "clip.mp4")
-	args := []string{"-v", "error", "-f", "lavfi", "-i", "testsrc=duration=4:size=320x240:rate=25"}
-	if audio {
-		args = append(args, "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:a", "aac")
-	}
-	args = append(args, "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
+	args := []string{"-v", "error", "-f", "lavfi", "-i", "testsrc=duration=4:size=320x240:rate=25",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:a", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p", path}
 	if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
 		t.Fatalf("make test video: %v: %s", err, out)
 	}
@@ -34,7 +31,7 @@ func testVideo(t *testing.T, audio bool) string {
 }
 
 func TestMetadata(t *testing.T) {
-	meta, err := Reader{}.Metadata(context.Background(), testVideo(t, true))
+	meta, err := Reader{}.Metadata(context.Background(), testVideo(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +44,7 @@ func TestMetadata(t *testing.T) {
 }
 
 func TestReadFramesAndAudio(t *testing.T) {
-	clip, err := Reader{}.Read(context.Background(), testVideo(t, true), openai.VideoReadRequest{
+	clip, err := Reader{}.Read(context.Background(), testVideo(t), openai.VideoReadRequest{
 		Start: 1, End: 3, Audio: true,
 		Frames: &openai.FrameOptions{FPS: 2, Crop: image.Rect(0, 0, 160, 120), Width: 80, Height: 60},
 	})
@@ -68,17 +65,5 @@ func TestReadFramesAndAudio(t *testing.T) {
 	}
 	if clip.Audio == nil || clip.Audio.Start != 1 || clip.Audio.MIMEType != "audio/mp4" || len(clip.Audio.Data) == 0 {
 		t.Fatalf("audio: %+v", clip.Audio)
-	}
-}
-
-// A video without audio still gives its frames when audio is asked for too; audio alone fails.
-func TestReadWithoutAudio(t *testing.T) {
-	path := testVideo(t, false)
-	clip, err := Reader{}.Read(context.Background(), path, openai.VideoReadRequest{Start: 0, End: 1, Audio: true, Frames: &openai.FrameOptions{FPS: 1}})
-	if err != nil || len(clip.Frames) != 1 || clip.Audio != nil {
-		t.Fatalf("clip %+v, err %v", clip, err)
-	}
-	if _, err := (Reader{}).Read(context.Background(), path, openai.VideoReadRequest{Start: 0, End: 1, Audio: true}); err == nil {
-		t.Fatal("reading only audio from a silent video should fail")
 	}
 }

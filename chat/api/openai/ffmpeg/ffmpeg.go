@@ -96,8 +96,8 @@ func (Reader) Read(ctx context.Context, path string, req openai.VideoReadRequest
 		if c := f.Crop; !c.Empty() {
 			filters = append(filters, fmt.Sprintf("crop=%d:%d:%d:%d", c.Dx(), c.Dy(), c.Min.X, c.Min.Y))
 		}
-		if f.Width > 0 || f.Height > 0 {
-			filters = append(filters, fmt.Sprintf("scale=%d:%d", sizeOrAuto(f.Width), sizeOrAuto(f.Height)))
+		if f.Width > 0 && f.Height > 0 {
+			filters = append(filters, fmt.Sprintf("scale=%d:%d", f.Width, f.Height))
 		}
 		args := append(slices.Clone(interval), "-vf", strings.Join(filters, ","), "-q:v", "3", filepath.Join(dir, "%05d.jpg"))
 		if _, err := run(ctx, "ffmpeg", args...); err != nil {
@@ -122,11 +122,7 @@ func (Reader) Read(ctx context.Context, path string, req openai.VideoReadRequest
 		out := filepath.Join(dir, "audio.m4a")
 		args := append(slices.Clone(interval), "-map", "0:a:0", "-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", "48k", out)
 		if _, err := run(ctx, "ffmpeg", args...); err != nil {
-			// A video without audio still gives its frames.
-			if len(clip.Frames) == 0 {
-				return openai.VideoClip{}, err
-			}
-			return clip, nil
+			return openai.VideoClip{}, err
 		}
 		data, err := os.ReadFile(out)
 		if err != nil {
@@ -166,11 +162,3 @@ func frameRate(rate string) float64 {
 }
 
 func seconds(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-
-// sizeOrAuto lets ffmpeg derive a missing side from the aspect ratio, keeping it even.
-func sizeOrAuto(v int) int {
-	if v > 0 {
-		return v
-	}
-	return -2
-}
