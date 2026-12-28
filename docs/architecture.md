@@ -68,7 +68,7 @@ A tool marked `ToolDef.Deferred` is sent with every request, but the model does 
 
 Protocols, vendors and models are separate. `chat/api/*` holds one package per protocol. A vendor is an `Endpoint` of the protocol it speaks, and a `Model` is the one model a client talks to. Both carry a `Compat`, the list of what is missing compared with the full protocol as its current models speak it; a client lacks whatever either lacks, and the zero value lacks nothing.
 
-rein has no table of models and ships no vendor presets: limits and gaps are the caller's configuration, and no request depends on matching a model name, so a new model never waits for a release and upgrading rein never changes the model you run. `Compat` holds facts, while what the caller wants (tool search variant, image generation) stays on `Config`. A model that declares no `MaxInputTokens` is never compacted.
+rein has no table of models and ships no vendor presets: limits and gaps are the caller's configuration, and no request depends on matching a model name, so a new model never waits for a release and upgrading rein never changes the model you run. `Compat` holds facts, while what the caller wants (tool search variant, image generation) stays on `Config`.
 
 **Anthropic** speaks the Messages API.
 

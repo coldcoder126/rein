@@ -122,15 +122,27 @@ func runAsync(r *Runner, sessionID, text string) <-chan outcome {
 	return done
 }
 
+// waitFor waits for cond and ends the test when it does not come true. It must be called on the test's goroutine.
 func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	if !waitInRun(t, what, cond) {
+		t.FailNow()
+	}
+}
+
+// waitInRun is waitFor for code called by a run, such as model scripts and middlewares: it fails the test but returns, as ending
+// the run's goroutine would leave the session occupied and the test waiting forever.
+func waitInRun(t *testing.T, what string, cond func() bool) bool {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting: %s", what)
+			t.Errorf("timed out waiting: %s", what)
+			return false
 		}
 		time.Sleep(time.Millisecond)
 	}
+	return true
 }
 
 // faultyStore counts the appends that hold a message picked by match. With fail set it fails them before writing, or after it when

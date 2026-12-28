@@ -19,7 +19,7 @@ type Endpoint struct {
 type Model struct {
 	// Name is the model name sent to the API.
 	Name string
-	// MaxInputTokens is the context limit of the model; 0 declares none, and the runner then never compacts history.
+	// MaxInputTokens is the context limit of the model; 0 declares none, and the runner then compacts history only on request.
 	MaxInputTokens int
 	// MaxOutputTokens is the output limit of the model. It is used as max_output_tokens when a request sets no MaxTokens;
 	// 0 declares none and the request then sends no limit.

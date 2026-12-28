@@ -328,7 +328,7 @@ func TestTaskToolStatusAndStop(t *testing.T) {
 	rec := newTaskRecorder()
 	// stop returns once the task has ended, just before its result is sent, so the last reply waits for the result to arrive.
 	sayAfterResult := func(ctx context.Context, b *chat.Builder) {
-		waitFor(t, "the task's result to reach the run", func() bool {
+		waitInRun(t, "the task's result to reach the run", func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return len(rec.finished) > 0 || len(r.active["parent"].notices) > 0
@@ -540,7 +540,7 @@ func TestStoreFailureWhileFinishingEndsRunAsFailed(t *testing.T) {
 			_, err := r.DeliverTaskResult(bg, tool.Task{ID: "t", SessionID: "s", Status: tool.TaskCompleted})
 			delivered <- err
 		}()
-		waitFor(t, "the result to be queued", func() bool {
+		waitInRun(t, "the result to be queued", func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return len(r.active["s"].notices) > 0
