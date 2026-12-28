@@ -274,7 +274,8 @@ func runSubAgent(ctx context.Context, child *Runner, sessionID string, in agent.
 // it is injected into the session's run, starts a run per Config.TaskWake, or is written to history. It is for tasks the business
 // layer tracked with OnTaskStarted and OnTaskFinished that a restart cut off: deliver them as TaskFailed with the reason in Error,
 // so the session does not wait for them forever. OnTaskFinished is not called. It returns ErrClosed after Shutdown.
-// The delivery is empty whenever an error is returned.
+// The delivery is empty whenever an error is returned. After a store error the result may be in history all the same, so check there
+// before sending it again.
 func (r *Runner) DeliverTaskResult(ctx context.Context, t tool.Task) (TaskResultDelivery, error) {
 	if t.ID == "" || t.SessionID == "" {
 		return "", errors.New("runner: the task needs an ID and a SessionID")

@@ -311,7 +311,7 @@ Background tasks spawned by the main run (sub-agents, background commands and so
 - Three callbacks track tasks of every kind, all called synchronously on the task's goroutine:
   - `OnTaskStarted`: after the task starts, called first.
   - `OnTaskProgressed`: every time the task reports progress, for live display. Sub-agent progress carries the run events of the child session, and background command progress carries the new output.
-  - `OnTaskFinished`: after the result has been sent back to the session, called last. With `ResultInjectedIntoRun` the main Agent is already handling it; with `ResultStartedRun` a run was started for it; with `ResultSavedToHistory` the main Agent has not seen it yet. An empty delivery means the result could not be stored, with the reason in `Task.Error`; `DeliverTaskResult` can send it again.
+  - `OnTaskFinished`: after the result has been sent back to the session, called last. With `ResultInjectedIntoRun` the main Agent is already handling it; with `ResultStartedRun` a run was started for it; with `ResultSavedToHistory` the main Agent has not seen it yet. An empty delivery means the result could not be stored, with the reason in `Task.Error`; `DeliverTaskResult` can send it again, after checking that the store did not keep it despite the error.
 - The concrete type of `Details` after a store round trip depends on the store implementation (a JSON store reads it back as a map).
 
 ### When messages are stored
