@@ -19,6 +19,7 @@ Breaking changes and notable additions per release. Before v1 any release may br
 
 - A background task's result that could not be stored was reported as delivered; `DeliverTaskResult` now returns the error, `OnTaskFinished` has it in `Task.Error`, and the delivery is empty for both. Steer / follow-up messages that could not be stored when injected come back in `Result.Pending` instead of being dropped.
 - Queued messages and task results are no longer lost when the `MessageConverter` fails on them or converts them to nothing.
+- A run that failed to store a task result while finishing returned an error with `Result.Status` still `completed`; it is now `failed`.
 - Follow-up messages taken but not injected, for example at the turn limit, came back in `Result.Pending.Steer`; they are now in `Pending.FollowUp`.
 - OpenAI: tool arguments cut short by the output limit could not be stored and failed the run. Every provider now clears invalid arguments and ends with `length`.
 - The `ToolCall` of an Agent event is a snapshot; it was shared with the model stream, a data race.

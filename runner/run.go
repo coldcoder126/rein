@@ -229,7 +229,7 @@ func (r *Runner) process(ctx, runCtx context.Context, run *Run, content []chat.C
 	// Task results that were not injected must not be lost: write them to history so the model sees them in the next run.
 	saveErr := st.save(ctx, append(unseen, notices...)...)
 	if saveErr != nil && err == nil {
-		err = saveErr
+		err, st.result.Status = saveErr, agent.StatusFailed
 	}
 	r.mu.Lock()
 	run.notifyDelivered(taskDelivery{ResultSavedToHistory, saveErr}, nil)

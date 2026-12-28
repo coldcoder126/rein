@@ -1341,6 +1341,36 @@ func TestMessagesNotInjectedReturnToTheirQueue(t *testing.T) {
 	}
 }
 
+func TestStoreFailureWhileFinishingEndsRunAsFailed(t *testing.T) {
+	var r *Runner
+	delivered := make(chan error, 1)
+	// The result arrives after the Agent has finished, so only the end of the run stores it.
+	late := agent.Middleware{WrapRun: func(ctx context.Context, _ tool.RunInfo, next agent.RunNext) (*agent.Result, error) {
+		result, err := next(ctx)
+		go func() {
+			_, err := r.DeliverTaskResult(bg, tool.Task{ID: "t", SessionID: "s", Status: tool.TaskCompleted})
+			delivered <- err
+		}()
+		waitFor(t, "the result to be queued", func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return len(r.active["s"].notices) > 0
+		})
+		return result, err
+	}}
+	r, _ = newRunner(t, newClient(chattest.Say("一")), func(c *Config) {
+		c.Store = noticeStore{MemoryStore: session.NewMemoryStore(), fail: true}
+		c.Middlewares = []agent.Middleware{late}
+	})
+	result, err := runSync(r, bg, "s", Text("开始"))
+	if err == nil || result.Status != agent.StatusFailed {
+		t.Fatalf("a run whose last write failed should end as failed: %s %v", result.Status, err)
+	}
+	if <-delivered == nil {
+		t.Fatal("the result should be reported as not stored")
+	}
+}
+
 func TestEventsStopWhenContextIsDone(t *testing.T) {
 	r, _ := newRunner(t, newClient(chattest.Say("一")))
 	run, err := r.Start(bg, "s", Text("开始"))
