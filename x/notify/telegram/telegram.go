@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/coldcoder126/rein/x/notify"
+	"github.com/coldcoder126/rein/x/notify/internal/safeerr"
 )
 
 // Notifier sends messages to a Telegram chat through the Bot API.
@@ -42,13 +43,13 @@ func (n *Notifier) Notify(ctx context.Context, msg notify.Message) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL,
 		strings.NewReader(form.Encode()))
 	if err != nil {
-		return fmt.Errorf("telegram: build request: %w", err)
+		return fmt.Errorf("telegram: %w", safeerr.ErrInvalidRequest)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("telegram: %w", err)
+		return fmt.Errorf("telegram: %w", safeerr.Request(err))
 	}
 	defer resp.Body.Close()
 

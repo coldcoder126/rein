@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/coldcoder126/rein/x/notify"
+	"github.com/coldcoder126/rein/x/notify/internal/safeerr"
 )
 
 // WithTimeout overrides the default HTTP client timeout (10 seconds).
@@ -72,7 +73,7 @@ func (n *Notifier) Notify(ctx context.Context, msg notify.Message) error {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.url, bytes.NewReader(b))
 	if err != nil {
-		return fmt.Errorf("webhook: build request: %w", err)
+		return fmt.Errorf("webhook: %w", safeerr.ErrInvalidRequest)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range n.headers {
@@ -81,12 +82,12 @@ func (n *Notifier) Notify(ctx context.Context, msg notify.Message) error {
 
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("webhook: %w", err)
+		return fmt.Errorf("webhook: %w", safeerr.Request(err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("webhook: HTTP %d from %s", resp.StatusCode, n.url)
+		return fmt.Errorf("webhook: HTTP %d", resp.StatusCode)
 	}
 	return nil
 }
