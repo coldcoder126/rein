@@ -30,7 +30,7 @@ type Turn struct {
 	ToolResults []chat.Message
 }
 
-// Event is a structured event emitted by the agent.
+// Event is a structured event emitted by the agent. What it points to is read-only: the run and its other events share it.
 type Event struct {
 	Type      EventType
 	TurnIndex int

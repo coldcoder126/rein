@@ -478,3 +478,44 @@ func TestToolWaitingInMiddlewareDoesNotRunOnceTheRunStops(t *testing.T) {
 		})
 	}
 }
+
+// defTool calls onDef whenever its definition is read.
+type defTool struct {
+	stubTool
+	onDef func()
+}
+
+func (t defTool) Def() chat.ToolDef {
+	t.onDef()
+	return t.stubTool.Def()
+}
+
+func TestToolDoesNotRunWhenCanceledDuringRevalidation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changed, ran := false, false
+	work := defTool{
+		stubTool: stubTool{name: "work", run: func(*tool.Context, json.RawMessage) (*tool.Result, error) {
+			ran = true
+			return tool.Text("好"), nil
+		}},
+		// Validating the changed arguments reads the schema, and the run is canceled right then.
+		onDef: func() {
+			if changed {
+				cancel()
+			}
+		},
+	}
+	change := Middleware{WrapTool: func(ctx context.Context, inv *ToolInvocation, next ToolNext) (*tool.Result, error) {
+		inv.Args, changed = []byte(`{"a":1}`), true
+		return next(ctx, inv), nil
+	}}
+	_, err := (&Agent{
+		Model:       chattest.NewClient(chattest.CallTools(call("1", "work", ""))),
+		Tools:       []tool.Tool{work},
+		Middlewares: []Middleware{change},
+	}).Run(ctx, Input{Messages: user("执行")})
+	if !errors.Is(err, context.Canceled) || ran {
+		t.Fatalf("the tool should not run: ran=%v err=%v", ran, err)
+	}
+}

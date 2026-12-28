@@ -85,6 +85,7 @@ type Result struct {
 	// Content enters the model context of the next turn.
 	Content []chat.ContentBlock
 	// Details is structured data for the UI, logs and business, never sent to the model.
+	// What it points to is read-only once the result is returned, see chat.Message.
 	Details any
 	// IsError marks an error result.
 	IsError bool

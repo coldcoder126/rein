@@ -125,7 +125,8 @@ type TurnResult struct {
 // ToolInvocation is one tool call, passed to WrapToolFunc.
 type ToolInvocation struct {
 	tool.RunInfo
-	TurnIndex        int
+	TurnIndex int
+	// AssistantMessage is the message that made the call. It is read-only: the turn's other calls, which may run in parallel, share its content.
 	AssistantMessage chat.Message
 	Call             chat.ToolCall
 	Tool             tool.Tool

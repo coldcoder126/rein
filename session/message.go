@@ -67,6 +67,7 @@ type Message struct {
 	Kind   string `json:"kind"`
 	Scope  Scope  `json:"scope"`
 	// Details is structured data attached by the business layer and never sent to the model.
+	// What it points to is read-only, see chat.Message.
 	Details any `json:"details,omitempty"`
 
 	// InputStartID is set on a user message stored with persistent business context ahead of it, as one input of
