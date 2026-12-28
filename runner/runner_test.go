@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1126,5 +1127,93 @@ func TestBackgroundShellCommand(t *testing.T) {
 	messages := saved(t, store, "s")
 	if last := messages[len(messages)-1]; last.Kind != session.KindTaskResult || !strings.Contains(last.Text(), `type="shell" status="completed"`) {
 		t.Fatalf("the session should receive the command's result notice: %q", last.Text())
+	}
+}
+
+// noticeStore fails the first fail writes of a task result.
+type noticeStore struct {
+	*session.MemoryStore
+	fail atomic.Int32
+}
+
+func (s *noticeStore) AppendMessages(ctx context.Context, sessionID string, messages ...session.Message) error {
+	for _, msg := range messages {
+		if msg.Kind == session.KindTaskResult && s.fail.Add(-1) >= 0 {
+			return errors.New("磁盘已满")
+		}
+	}
+	return s.MemoryStore.AppendMessages(ctx, sessionID, messages...)
+}
+
+func TestTaskResultDeliveryReportsStoreFailure(t *testing.T) {
+	type delivered struct {
+		delivery TaskResultDelivery
+		err      error
+	}
+	// deliver sends a task result to a session whose run is waiting on its first model call, then lets the run go on.
+	deliver := func(t *testing.T, fail int32, abort bool) (delivered, error, int) {
+		client := newGatedClient(chattest.Say("一"), chattest.Say("二"))
+		store := &noticeStore{MemoryStore: session.NewMemoryStore()}
+		store.fail.Store(fail)
+		r, _ := newRunner(t, client, func(c *Config) { c.Store = store })
+		run, err := r.Start(bg, "s", Text("开始"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-client.started
+		got := make(chan delivered, 1)
+		go func() {
+			d, err := r.DeliverTaskResult(bg, tool.Task{ID: "t", SessionID: "s", Status: tool.TaskCompleted})
+			got <- delivered{d, err}
+		}()
+		waitFor(t, "the result to be queued", func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return len(run.notices) > 0
+		})
+		if abort {
+			run.Abort()
+		}
+		close(client.release)
+		_, runErr := run.Wait(bg)
+		stored := 0
+		for _, msg := range saved(t, store, "s") {
+			if msg.Kind == session.KindTaskResult {
+				stored++
+			}
+		}
+		return <-got, runErr, stored
+	}
+
+	for name, abort := range map[string]bool{"injected": false, "stored at the end": true} {
+		if got, runErr, stored := deliver(t, 100, abort); got.err == nil || runErr == nil || stored != 0 {
+			t.Fatalf("%s: a result that could not be stored should not count as delivered: %+v run=%v stored=%d", name, got, runErr, stored)
+		}
+	}
+	// A result that failed to be stored when injected is stored once the run ends.
+	if got, runErr, stored := deliver(t, 1, false); got.err != nil || got.delivery != ResultSavedToHistory || runErr == nil || stored != 1 {
+		t.Fatalf("the result should be stored when the run ends: %+v run=%v stored=%d", got, runErr, stored)
+	}
+}
+
+func TestEventsStopWhenContextIsDone(t *testing.T) {
+	r, _ := newRunner(t, newClient(chattest.Say("一")))
+	run, err := r.Start(bg, "s", Text("开始"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run.Wait(bg); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	n := 0
+	for range run.Events(ctx) {
+		if n++; n == 2 {
+			cancel()
+		}
+	}
+	if n != 2 {
+		t.Fatalf("no event should follow the cancellation, even when more are recorded: %d", n)
 	}
 }

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,10 @@ type Builder struct {
 
 	open      blockKind
 	openIndex int
+	// text accumulates the open text or thinking block, so a delta does not copy what came before it.
+	text strings.Builder
+	// truncated means a tool call ended with arguments that are not valid JSON.
+	truncated bool
 }
 
 // NewBuilder creates a Builder. The provider, API and model of info are recorded on the assistant message and used to tell whether a replay goes to the same model.
@@ -88,7 +93,7 @@ func (b *Builder) TextDelta(s string) bool {
 	if !b.ensureBlock(blockText) {
 		return false
 	}
-	b.msg.Content[b.openIndex].Text += s
+	b.appendText(s)
 	return b.emit(Event{Type: EventTextDelta, Index: b.openIndex, Delta: s})
 }
 
@@ -100,8 +105,14 @@ func (b *Builder) ThinkingDelta(s string) bool {
 	if !b.ensureBlock(blockThinking) {
 		return false
 	}
-	b.msg.Content[b.openIndex].Text += s
+	b.appendText(s)
 	return b.emit(Event{Type: EventThinkingDelta, Index: b.openIndex, Delta: s})
+}
+
+// appendText appends to the open block. Strings handed out earlier stay valid: the builder only writes past their end.
+func (b *Builder) appendText(s string) {
+	b.text.WriteString(s)
+	b.msg.Content[b.openIndex].Text = b.text.String()
 }
 
 // ThinkingSignature sets the signature of the current thinking block, opening one if needed.
@@ -207,9 +218,15 @@ func (b *Builder) ToolCallStart(id, name string) bool {
 }
 
 // ToolCallEnd closes the current tool call block with its complete arguments; empty arguments become {}.
+// So do arguments that are not valid JSON, which a truncated output leaves: they could not be stored, and Done then finishes
+// with StopReasonLength, so upper layers know the call cannot be executed.
 func (b *Builder) ToolCallEnd(args json.RawMessage) bool {
 	if b.open != blockToolCall {
 		return !b.stopped
+	}
+	if len(args) > 0 && !json.Valid(args) {
+		b.truncated = true
+		args = nil
 	}
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
@@ -237,6 +254,7 @@ func (b *Builder) ensureBlock(kind blockKind) bool {
 	}
 	b.openIndex = len(b.msg.Content)
 	b.open = kind
+	b.text.Reset()
 	if kind == blockText {
 		b.msg.Content = append(b.msg.Content, Text(""))
 		return b.emit(Event{Type: EventTextStart, Index: b.openIndex})
@@ -245,12 +263,15 @@ func (b *Builder) ensureBlock(kind blockKind) bool {
 	return b.emit(Event{Type: EventThinkingStart, Index: b.openIndex})
 }
 
-// Done finishes normally with a done event. An empty reason is inferred from the content.
+// Done finishes normally with a done event. An empty reason is inferred from the content, and invalid tool
+// arguments make it StopReasonLength, see ToolCallEnd.
 func (b *Builder) Done(reason StopReason) bool {
 	if b.Finished() || !b.Start() || !b.ToolCallEnd(nil) || !b.EndBlock() {
 		return false
 	}
 	switch hasCalls := len(b.msg.ToolCalls()) > 0; {
+	case b.truncated:
+		reason = StopReasonLength
 	case hasCalls && (reason == "" || reason == StopReasonStop):
 		reason = StopReasonToolUse
 	case reason == "":

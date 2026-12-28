@@ -325,14 +325,15 @@ func (r *Runner) deliverTaskResult(ctx context.Context, t tool.Task) (TaskResult
 			_, err := r.occupation(ctx, hold, r.agent.Model, func(st *runState) error { return st.save(ctx, msg) })
 			return ResultSavedToHistory, err
 		case !h.ending:
-			ch := make(chan TaskResultDelivery, 1)
+			ch := make(chan taskDelivery, 1)
 			h.notices = append(h.notices, msg)
 			if h.delivered == nil {
-				h.delivered = make(map[string]chan TaskResultDelivery)
+				h.delivered = make(map[string]chan taskDelivery)
 			}
 			h.delivered[msg.ID] = ch
 			r.mu.Unlock()
-			return <-ch, nil
+			d := <-ch
+			return d.delivery, d.err
 		default:
 			// The run is finishing and no longer accepts notices: wait for it to end, then write to history instead.
 			r.mu.Unlock()
@@ -352,19 +353,25 @@ func (r *Runner) wakeOptions(ctx context.Context, t tool.Task) (runOptions, bool
 	return options, wake && r.model(options.model) != nil
 }
 
-// notifyDelivered tells waiting tasks that their results have been delivered. The caller must hold Runner.mu.
+// taskDelivery is the outcome of sending a task's result through a run; err means it could not be stored.
+type taskDelivery struct {
+	delivery TaskResultDelivery
+	err      error
+}
+
+// notifyDelivered tells waiting tasks how their results were delivered. The caller must hold Runner.mu.
 // When messages is empty, every task still waiting is told.
-func (h *Run) notifyDelivered(delivery TaskResultDelivery, messages []session.Message) {
+func (h *Run) notifyDelivered(d taskDelivery, messages []session.Message) {
 	if messages == nil {
 		for id, ch := range h.delivered {
-			ch <- delivery
+			ch <- d
 			delete(h.delivered, id)
 		}
 		return
 	}
 	for _, msg := range messages {
 		if ch := h.delivered[msg.ID]; ch != nil {
-			ch <- delivery
+			ch <- d
 			delete(h.delivered, msg.ID)
 		}
 	}

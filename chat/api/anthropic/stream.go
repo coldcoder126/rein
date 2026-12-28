@@ -48,7 +48,6 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 		var sawStop bool
 		var blockType string
 		var toolArgs strings.Builder
-		var truncated bool
 		// serverRaw is the JSON of the open server tool block, completed with its streamed input at content_block_stop.
 		var serverRaw string
 		var messageID string
@@ -110,14 +109,7 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 					}
 					ok = b.ServerTool(name, raw)
 				} else if blockType == "tool_use" {
-					args := json.RawMessage(toolArgs.String())
-					if len(args) > 0 && !json.Valid(args) {
-						// When the output is truncated the arguments stop halfway: keep the call with empty arguments and mark the finish
-						// as length, so upper layers know the call cannot be executed.
-						truncated = true
-						args = nil
-					}
-					ok = b.ToolCallEnd(args)
+					ok = b.ToolCallEnd(json.RawMessage(toolArgs.String()))
 				} else {
 					ok = b.EndBlock()
 				}
@@ -148,11 +140,7 @@ func (c *Client) Stream(ctx context.Context, req chat.Request) iter.Seq[chat.Eve
 				RequestID: cmp.Or(requestID, messageID)})
 			return
 		}
-		reason := stopReasonFromAnthropic(stopReason)
-		if truncated {
-			reason = chat.StopReasonLength
-		}
-		b.Done(reason)
+		b.Done(stopReasonFromAnthropic(stopReason))
 	}
 }
 

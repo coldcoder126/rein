@@ -103,7 +103,7 @@ func (run *Run) Events(ctx context.Context) iter.Seq[Event] {
 			finished, wake := run.finished, run.wake
 			mu.Unlock()
 			for _, event := range batch {
-				if !yield(event) {
+				if ctx.Err() != nil || !yield(event) {
 					return
 				}
 			}
@@ -215,11 +215,12 @@ func (r *Runner) process(ctx, runCtx context.Context, run *Run, content []chat.C
 	}
 	st.result.Pending.Steer = append(steer, st.result.Pending.Steer...)
 	// Task results that were not injected must not be lost: write them to history so the model sees them in the next run.
-	if saveErr := st.save(ctx, append(unseen, notices...)...); saveErr != nil && err == nil {
+	saveErr := st.save(ctx, append(unseen, notices...)...)
+	if saveErr != nil && err == nil {
 		err = saveErr
 	}
 	r.mu.Lock()
-	run.notifyDelivered(ResultSavedToHistory, nil)
+	run.notifyDelivered(taskDelivery{ResultSavedToHistory, saveErr}, nil)
 	r.mu.Unlock()
 	if st.result.Status == "" {
 		st.result.Status = agent.StatusFailed
@@ -461,12 +462,13 @@ func (st *runState) handleAgentEvent(ctx context.Context, event agent.Event) err
 			if len(st.batches) > 0 {
 				batch := &st.batches[0]
 				if !batch.saved {
-					batch.saved = true
+					// A batch that fails to be stored is not marked, so process still handles its messages when the run ends.
 					if err := st.save(ctx, batch.messages...); err != nil {
 						return err
 					}
+					batch.saved = true
 					st.r.mu.Lock()
-					st.run.notifyDelivered(ResultInjectedIntoRun, batch.messages)
+					st.run.notifyDelivered(taskDelivery{ResultInjectedIntoRun, nil}, batch.messages)
 					st.r.mu.Unlock()
 				}
 				if batch.remaining--; batch.remaining <= 0 {

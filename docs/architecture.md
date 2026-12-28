@@ -107,7 +107,7 @@ Anthropic notes:
 - Caching: by default cache breakpoints go on the system prompt and the last block of the last user message, covering tool definitions, the system prompt and the whole history; `long` uses a 1 hour TTL.
 - Whether forced tool calls (required, a specific tool) work with thinking depends on the model: models that cannot turn thinking off (Sonnet 5.5, Opus 5.5, Fable) do not support them and fail directly; budget thinking models turn thinking off for that request; adaptive thinking models allow both.
 - Claude 5 models bind thinking blocks to the conversation that produced them; a block replayed after the history changed (compaction, run-scoped context left out of later runs) fails the check, and enforced accounts reject the request. Requests set `thinking.block_binding` with `drop_block` by default, so the API drops only the stale blocks; blocks produced after the change stay valid (tested). `PrefixMismatch` can switch to `error`, and endpoints that do not accept the setting set `Compat.NoThinkingBinding`.
-- Unsigned thinking blocks are replayed as text (endpoints with `Compat.NoThinkingSignature` keep them); when truncated output leaves tool arguments incomplete, the arguments are cleared and the reply ends with `length`, and upper layers should not execute that call.
+- Unsigned thinking blocks are replayed as text (endpoints with `Compat.NoThinkingSignature` keep them).
 
 Gemini notes:
 
@@ -193,7 +193,7 @@ Pipeline: look up the tool → validate arguments against the schema → middlew
 
 - The tools callable in a turn are exactly those actually sent to the model after `WrapModel`; tools not offered are not executed even if called.
 - A missing tool, invalid arguments, a tool error or a panic all become error results for the model to correct.
-- When model output is truncated (`length`), none of the turn's tool calls run; they get a "truncated" error result and the model retries.
+- When model output is truncated (`length`), none of the turn's tool calls run; they get a "truncated" error result and the model retries. Tool arguments that are not valid JSON count as truncated for every provider: `chat.Builder` clears them and ends the reply with `length`.
 - After cancellation, calls that have not started get a "canceled" error result, and the run ends as `aborted`.
 - Before returning, all in-flight tools are awaited, except those that timed out.
 - A batch of tools runs concurrently by default; `tool_execution_end` is emitted in actual completion order, while tool result messages enter history in the model's original call order, keeping the transcript stable.

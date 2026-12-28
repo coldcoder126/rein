@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/coldcoder126/rein/chat"
@@ -223,5 +224,57 @@ func TestBuilderImageAfterFailureKeepsGeneratedImage(t *testing.T) {
 	}
 	if got := events[len(events)-1].Message.Content; len(got) != 1 || got[0].Type != chat.ContentTypeMedia {
 		t.Fatalf("generated images should be kept on failure: %+v", got)
+	}
+}
+
+func TestBuilderInvalidToolArgumentsEndAsLength(t *testing.T) {
+	events := record(func(b *chat.Builder) {
+		b.ToolCall("c1", "lookup", json.RawMessage(`{"q":`))
+		b.ToolCall("c2", "lookup", json.RawMessage(`{"q":"a"}`))
+		b.Done(chat.StopReasonToolUse)
+	})
+	if err := chattest.CheckStream(events); err != nil {
+		t.Fatal(err)
+	}
+	final := events[len(events)-1]
+	if final.Reason != chat.StopReasonLength {
+		t.Fatalf("arguments cut short should end as length: %s", final.Reason)
+	}
+	calls := final.Message.ToolCalls()
+	if len(calls) != 2 || string(calls[0].Arguments) != `{}` || string(calls[1].Arguments) != `{"q":"a"}` {
+		t.Fatalf("only the invalid arguments should be cleared: %+v", calls)
+	}
+	if _, err := json.Marshal(final.Message); err != nil {
+		t.Fatalf("the message should be storable: %v", err)
+	}
+}
+
+func TestBuilderDeltasLeaveSnapshotsUnchanged(t *testing.T) {
+	var snapshots []string
+	b := chat.NewBuilder(func(e chat.Event) bool {
+		if e.Type == chat.EventTextDelta || e.Type == chat.EventThinkingDelta {
+			snapshots = append(snapshots, e.Message.Content[e.Index].Text)
+		}
+		return true
+	}, chat.ModelInfo{})
+	b.ThinkingDelta("a")
+	b.ThinkingDelta("b")
+	b.TextDelta("c")
+	b.TextDelta("d")
+	b.TextDelta("e")
+	b.Done("")
+	if want := []string{"a", "ab", "c", "cd", "cde"}; !slices.Equal(snapshots, want) {
+		t.Fatalf("got %q, want %q", snapshots, want)
+	}
+}
+
+func BenchmarkBuilderTextDelta(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		builder := chat.NewBuilder(func(chat.Event) bool { return true }, chat.ModelInfo{})
+		for range 16_384 {
+			builder.TextDelta("abcdefgh")
+		}
+		builder.Done("")
 	}
 }

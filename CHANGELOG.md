@@ -12,6 +12,15 @@ Breaking changes and notable additions per release. Before v1 any release may br
 ### Changed
 
 - Updated openai-go to v4.16.1, genai to v1.85.0 and golang.org/x/image to v0.49.0.
+- Long streamed replies no longer copy the whole block on every delta.
+- `CompactResult.FirstKeptID` may not be the earlier summary: the messages that summary kept were lost without notice.
+
+### Fixed
+
+- A background task's result that could not be stored was reported as delivered; `DeliverTaskResult` now returns the error and `OnTaskFinished` has it in `Task.Error`. Queued messages that fail to be stored when injected are no longer dropped: storing task results is tried again when the run ends, and steer / follow-up messages come back in `Result.Pending`.
+- OpenAI: tool arguments cut short by the output limit could not be stored and failed the run. Every provider now clears invalid arguments and ends with `length`.
+- The `ToolCall` of an Agent event is a snapshot; it was shared with the model stream, a data race.
+- `Run.Events` stops as soon as its context is done instead of handing over the recorded events first.
 
 ## v0.3.4 (2026-12-14)
 

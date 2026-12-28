@@ -157,8 +157,8 @@ type Run struct {
 	// notices are task result notices waiting to be injected. They are queued separately from steer: steer messages go back to the caller
 	// as Pending when the run ends, while notices must enter history, so those not injected are stored by the run when it ends.
 	notices []session.Message
-	// delivered registers, by notice message ID, the tasks waiting for their result to be delivered; they receive the delivery method once the notice is injected or stored.
-	delivered map[string]chan TaskResultDelivery
+	// delivered registers, by notice message ID, the tasks waiting for their result to be delivered; they receive the outcome once the notice is injected or stored, or could not be stored.
+	delivered map[string]chan taskDelivery
 	// ending means the run is finishing and no longer accepts notices; senders wait for it to end and write to history instead.
 	ending bool
 	// writesTaskResult means the occupation only writes a task result to history; new runs wait for it rather than get ErrBusy.

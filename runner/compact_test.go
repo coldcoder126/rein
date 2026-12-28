@@ -438,6 +438,17 @@ func TestCustomCompactorAndDisable(t *testing.T) {
 	if _, err := runSync(h, bg, "c", Text("问")); err == nil || !strings.Contains(err.Error(), "FirstKeptID") {
 		t.Fatalf("an invalid kept start should fail: %v", err)
 	}
+	// Keeping from the earlier summary would lose the messages that summary kept.
+	repeat := &fixedCompactor{result: func(in CompactInput) (*CompactResult, error) {
+		return &CompactResult{Summary: "x", FirstKeptID: in.Messages[0].ID}, nil
+	}}
+	once := newClient(chattest.Say("一"))
+	once.Model.MaxInputTokens = 1000
+	h, _ = newRunner(t, once, with(repeat))
+	submit(t, h, "问")
+	if _, _, err := h.Compact(bg, "c", CompactOptions{}); err == nil || !strings.Contains(err.Error(), "FirstKeptID") {
+		t.Fatalf("a summary as the kept start should fail: %v", err)
+	}
 	failing := &fixedCompactor{result: func(CompactInput) (*CompactResult, error) { return nil, errors.New("摘要服务不可用") }}
 	h, _ = newRunner(t, client, with(failing))
 	if _, err := runSync(h, bg, "c", Text("问")); err == nil {

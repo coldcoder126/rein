@@ -280,3 +280,19 @@ func TestRequestIsSentToResponsesEndpoint(t *testing.T) {
 		t.Fatalf("should request /responses with Bearer auth: path=%s auth=%s", path, auth)
 	}
 }
+
+func TestStreamTruncatedToolArgsEndsAsLength(t *testing.T) {
+	// As the API sends it when max_output_tokens cuts a function call short.
+	item := `{"id":"fc_1","type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"半","status":"incomplete"}`
+	client := newTestClient(t, Config{Model: plain}, serveEvents(
+		ev("response.created", created),
+		ev("response.output_item.done", `"output_index":0,"item":`+item),
+		ev("response.incomplete", `"response":{"id":"resp_1","model":"gpt-real","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[`+item+`]}`),
+	))
+	events := run(t, client)
+	final := events[len(events)-1]
+	calls := final.Message.ToolCalls()
+	if final.Type != chat.EventDone || final.Reason != chat.StopReasonLength || len(calls) != 1 || string(calls[0].Arguments) != `{}` {
+		t.Fatalf("truncated arguments should be cleared and end with length: %+v %+v", final, calls)
+	}
+}

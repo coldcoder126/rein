@@ -42,7 +42,8 @@ type CompactInput struct {
 type CompactResult struct {
 	Summary string
 	// FirstKeptID is the ID of the first kept message and must come from CompactInput.Messages.
-	// It cannot be a tool result message, or its tool call would be summarized away and leave an orphan result.
+	// It cannot be a tool result message, or its tool call would be summarized away and leave an orphan result, nor the
+	// earlier summary, which the new one replaces.
 	FirstKeptID string
 	// Usage is the tokens consumed generating the summary, counted in the run result.
 	Usage chat.Usage
@@ -394,7 +395,7 @@ func (st *runState) compact(ctx context.Context, reason session.CompactionReason
 	st.result.Usage = st.result.Usage.Add(result.Usage)
 	valid := false
 	for _, msg := range messages {
-		valid = valid || (msg.ID == result.FirstKeptID && msg.Type != session.TypeTool)
+		valid = valid || (msg.ID == result.FirstKeptID && msg.Type != session.TypeTool && msg.Type != session.TypeSummary)
 	}
 	if !valid {
 		return nil, fmt.Errorf("runner: Compactor returned an invalid FirstKeptID %q", result.FirstKeptID)

@@ -1344,3 +1344,26 @@ func TestAgentSideCallIsARunOfItsOwn(t *testing.T) {
 		t.Fatalf("the side call should resolve the system prompt: %q", req.SystemPrompt)
 	}
 }
+
+func TestToolCallEventsAreSnapshots(t *testing.T) {
+	client := chattest.NewClient(chattest.CallTools(call("1", "lookup", `{"q":"a"}`)), chattest.Say("完成"))
+	calls := map[chat.EventType]*chat.ToolCall{}
+	_, err := (&Agent{Model: client, Tools: []tool.Tool{stubTool{name: "lookup"}}}).Run(context.Background(), Input{
+		Messages: user("查"),
+		Emit: func(_ context.Context, event Event) error {
+			if ae := event.AssistantEvent; ae != nil && ae.ToolCall != nil {
+				calls[ae.Type] = ae.ToolCall
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start := calls[chat.EventToolCallStart]; start == nil || len(start.Arguments) != 0 {
+		t.Fatalf("a kept start event should not change when the arguments arrive: %+v", start)
+	}
+	if end := calls[chat.EventToolCallEnd]; end == nil || string(end.Arguments) != `{"q":"a"}` {
+		t.Fatalf("the end event should carry the arguments: %+v", end)
+	}
+}

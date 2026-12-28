@@ -351,6 +351,10 @@ func (l *loop) streamAssistant(ctx context.Context, info TurnInfo) (chat.Message
 		default:
 			assistantEvent := event
 			assistantEvent.Message = &snapshot
+			if event.ToolCall != nil {
+				toolCall := *event.ToolCall
+				assistantEvent.ToolCall = &toolCall
+			}
 			out.AssistantEvent = &assistantEvent
 		}
 		if err := l.emit(ctx, out); err != nil {
