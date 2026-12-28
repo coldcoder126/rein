@@ -241,17 +241,8 @@ func (st *runState) handleAgentEvent(ctx context.Context, event agent.Event) err
 				return err
 			}
 		case chat.RoleUser:
-			// The Agent injected a queued message: only now is the corresponding batch of session messages stored, and task results in it count as delivered.
-			if len(st.batches) > 0 {
-				batch := &st.batches[0]
-				if !batch.saved {
-					if err := st.saveBatch(ctx, batch, ResultInjectedIntoRun); err != nil {
-						return err
-					}
-				}
-				if batch.remaining--; batch.remaining <= 0 {
-					st.batches = st.batches[1:]
-				}
+			if err := st.acceptInjected(ctx); err != nil {
+				return err
 			}
 		}
 	}

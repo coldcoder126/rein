@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -314,13 +313,6 @@ func (l *loop) addMessage(ctx context.Context, turnIndex int, msg chat.Message) 
 	return l.emitMessage(ctx, turnIndex, msg)
 }
 
-func (l *loop) emitMessage(ctx context.Context, turnIndex int, msg chat.Message) error {
-	if err := l.emit(ctx, Event{Type: EventMessageStart, TurnIndex: turnIndex, Message: &msg}); err != nil {
-		return err
-	}
-	return l.emit(ctx, Event{Type: EventMessageEnd, TurnIndex: turnIndex, Message: &msg})
-}
-
 // finish records the end status and emits agent_end.
 func (l *loop) finish(ctx context.Context, status Status) error {
 	l.result.Status = status
@@ -328,38 +320,9 @@ func (l *loop) finish(ctx context.Context, status Status) error {
 	return l.emit(ctx, Event{Type: EventAgentEnd, RunResult: l.result})
 }
 
-func (l *loop) emit(ctx context.Context, event Event) error {
-	if l.in.Emit == nil {
-		return nil
-	}
-	return l.in.Emit(ctx, event)
-}
-
 func poll(ctx context.Context, fn func(context.Context) ([]chat.Message, error)) ([]chat.Message, error) {
 	if fn == nil {
 		return nil, nil
 	}
 	return fn(ctx)
-}
-
-// serializeEmit keeps the event handler from being called concurrently when tools run in parallel, and from being called again
-// once it has failed: every later event returns the same error, so the run ends with it even when a tool or middleware drops it.
-func (l *loop) serializeEmit() {
-	if l.in.Emit == nil {
-		return
-	}
-	sink := l.in.Emit
-	var mu sync.Mutex
-	l.in.Emit = func(ctx context.Context, event Event) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if err := l.emitErr.Load(); err != nil {
-			return *err
-		}
-		err := sink(ctx, event)
-		if err != nil {
-			l.emitErr.Store(&err)
-		}
-		return err
-	}
 }

@@ -112,6 +112,24 @@ func (st *runState) drain(ctx context.Context, followUp bool) ([]chat.Message, e
 	return converted, nil
 }
 
+// acceptInjected records that the Agent injected a queued message: only now is its batch of session messages stored, and task
+// results in it count as delivered. The batch is done once all the messages it converted to are injected.
+func (st *runState) acceptInjected(ctx context.Context) error {
+	if len(st.batches) == 0 {
+		return nil
+	}
+	batch := &st.batches[0]
+	if !batch.saved {
+		if err := st.saveBatch(ctx, batch, ResultInjectedIntoRun); err != nil {
+			return err
+		}
+	}
+	if batch.remaining--; batch.remaining <= 0 {
+		st.batches = st.batches[1:]
+	}
+	return nil
+}
+
 // saveBatch stores a batch and tells the tasks whose results are in it. A failed write is not tried again, as the store may have
 // kept some of the messages: the task results are reported as failed and leave the batch, while the other messages stay in it
 // and go back to the caller in Result.Pending.
