@@ -423,11 +423,19 @@ func (st *runState) drain(ctx context.Context, queues ...*[]session.Message) ([]
 	if len(messages) == 0 {
 		return nil, nil
 	}
+	// Recorded before the conversion, so when that fails process still handles the messages at the end of the run.
+	st.batches = append(st.batches, injectBatch{messages: messages})
+	batch := &st.batches[len(st.batches)-1]
 	converted, err := st.r.converter.ToChatMessages(ctx, messages)
 	if err != nil {
 		return nil, err
 	}
 	if len(converted) == 0 {
+		// The converter hides these messages from the model, so nothing will be injected: they go to history right away.
+		if err := st.saveBatch(ctx, batch, ResultSavedToHistory); err != nil {
+			return nil, err
+		}
+		st.batches = st.batches[:len(st.batches)-1]
 		return nil, nil
 	}
 	for _, msg := range converted {
@@ -435,8 +443,24 @@ func (st *runState) drain(ctx context.Context, queues ...*[]session.Message) ([]
 			return nil, fmt.Errorf("runner: MessageConverter turned a queued message into a %s message; only user messages are allowed", msg.Role)
 		}
 	}
-	st.batches = append(st.batches, injectBatch{messages: messages, remaining: len(converted)})
+	batch.remaining = len(converted)
 	return converted, nil
+}
+
+// saveBatch stores a batch and tells the tasks whose results are in it. A failed write is not tried again, as the store may have
+// kept some of the messages: the task results are reported as failed and leave the batch, while the other messages stay in it
+// and go back to the caller in Result.Pending.
+func (st *runState) saveBatch(ctx context.Context, batch *injectBatch, delivery TaskResultDelivery) error {
+	err := st.save(ctx, batch.messages...)
+	st.r.mu.Lock()
+	st.run.notifyDelivered(taskDelivery{delivery, err}, batch.messages)
+	st.r.mu.Unlock()
+	if err != nil {
+		batch.messages = slices.DeleteFunc(batch.messages, func(m session.Message) bool { return m.Kind == session.KindTaskResult })
+		return err
+	}
+	batch.saved = true
+	return nil
 }
 
 // injecting returns the messages taken but not yet injected by the Agent.
@@ -462,14 +486,9 @@ func (st *runState) handleAgentEvent(ctx context.Context, event agent.Event) err
 			if len(st.batches) > 0 {
 				batch := &st.batches[0]
 				if !batch.saved {
-					// A batch that fails to be stored is not marked, so process still handles its messages when the run ends.
-					if err := st.save(ctx, batch.messages...); err != nil {
+					if err := st.saveBatch(ctx, batch, ResultInjectedIntoRun); err != nil {
 						return err
 					}
-					batch.saved = true
-					st.r.mu.Lock()
-					st.run.notifyDelivered(taskDelivery{ResultInjectedIntoRun, nil}, batch.messages)
-					st.r.mu.Unlock()
 				}
 				if batch.remaining--; batch.remaining <= 0 {
 					st.batches = st.batches[1:]

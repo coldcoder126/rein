@@ -8,9 +8,9 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1130,69 +1130,111 @@ func TestBackgroundShellCommand(t *testing.T) {
 	}
 }
 
-// noticeStore fails the first fail writes of a task result.
+// noticeStore fails to store task results, after writing them when written is set, like a failed sync.
 type noticeStore struct {
 	*session.MemoryStore
-	fail atomic.Int32
+	fail, written bool
 }
 
-func (s *noticeStore) AppendMessages(ctx context.Context, sessionID string, messages ...session.Message) error {
-	for _, msg := range messages {
-		if msg.Kind == session.KindTaskResult && s.fail.Add(-1) >= 0 {
-			return errors.New("磁盘已满")
-		}
+func (s noticeStore) AppendMessages(ctx context.Context, sessionID string, messages ...session.Message) error {
+	fail := s.fail && slices.ContainsFunc(messages, isTaskResult)
+	if fail && !s.written {
+		return errors.New("磁盘已满")
 	}
-	return s.MemoryStore.AppendMessages(ctx, sessionID, messages...)
+	if err := s.MemoryStore.AppendMessages(ctx, sessionID, messages...); err != nil || !fail {
+		return err
+	}
+	return errors.New("同步失败")
 }
 
-func TestTaskResultDeliveryReportsStoreFailure(t *testing.T) {
-	type delivered struct {
-		delivery TaskResultDelivery
-		err      error
+func isTaskResult(m session.Message) bool { return m.Kind == session.KindTaskResult }
+
+// noticeConverter converts a queued task result to nothing, or fails with err.
+type noticeConverter struct{ err error }
+
+func (c noticeConverter) ToChatMessages(ctx context.Context, messages []session.Message) ([]chat.Message, error) {
+	if len(messages) == 1 && isTaskResult(messages[0]) {
+		return nil, c.err
 	}
-	// deliver sends a task result to a session whose run is waiting on its first model call, then lets the run go on.
-	deliver := func(t *testing.T, fail int32, abort bool) (delivered, error, int) {
-		client := newGatedClient(chattest.Say("一"), chattest.Say("二"))
-		store := &noticeStore{MemoryStore: session.NewMemoryStore()}
-		store.fail.Store(fail)
-		r, _ := newRunner(t, client, func(c *Config) { c.Store = store })
-		run, err := r.Start(bg, "s", Text("开始"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		<-client.started
-		got := make(chan delivered, 1)
-		go func() {
-			d, err := r.DeliverTaskResult(bg, tool.Task{ID: "t", SessionID: "s", Status: tool.TaskCompleted})
-			got <- delivered{d, err}
-		}()
-		waitFor(t, "the result to be queued", func() bool {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			return len(run.notices) > 0
-		})
-		if abort {
-			run.Abort()
-		}
-		close(client.release)
-		_, runErr := run.Wait(bg)
-		stored := 0
-		for _, msg := range saved(t, store, "s") {
-			if msg.Kind == session.KindTaskResult {
-				stored++
+	return DefaultConverter{}.ToChatMessages(ctx, messages)
+}
+
+func TestTaskResultDeliveredWhileRunning(t *testing.T) {
+	tests := []struct {
+		name  string
+		store noticeStore
+		conv  MessageConverter
+		abort bool
+		// roles are the stored messages, with task results as "result".
+		roles            string
+		delivery         TaskResultDelivery
+		failed, runFails bool
+		pending          int
+	}{
+		{name: "injected", roles: "user,assistant,result,assistant,user,assistant", delivery: ResultInjectedIntoRun},
+		{name: "stored at the end of an aborted run", abort: true, roles: "user,result", delivery: ResultSavedToHistory, runFails: true, pending: 1},
+		{name: "store fails on injection", store: noticeStore{fail: true}, roles: "user,assistant", delivery: ResultInjectedIntoRun, failed: true, runFails: true, pending: 1},
+		{name: "store fails at the end", store: noticeStore{fail: true}, abort: true, roles: "user", delivery: ResultSavedToHistory, failed: true, runFails: true, pending: 1},
+		{name: "store fails after writing", store: noticeStore{fail: true, written: true}, roles: "user,assistant,result", delivery: ResultInjectedIntoRun, failed: true, runFails: true, pending: 1},
+		{name: "conversion fails", conv: noticeConverter{errors.New("转换失败")}, roles: "user,assistant,result", delivery: ResultSavedToHistory, runFails: true, pending: 1},
+		// The follow-up injected next must not be taken for the hidden result.
+		{name: "converted to nothing", conv: noticeConverter{}, roles: "user,assistant,result,user,assistant", delivery: ResultSavedToHistory},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newGatedClient(chattest.Say("一"), chattest.Say("二"), chattest.Say("三"))
+			tt.store.MemoryStore = session.NewMemoryStore()
+			r, _ := newRunner(t, client, func(c *Config) { c.Store, c.Converter = tt.store, tt.conv })
+			run, err := r.Start(bg, "s", Text("开始"))
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		return <-got, runErr, stored
-	}
-
-	for name, abort := range map[string]bool{"injected": false, "stored at the end": true} {
-		if got, runErr, stored := deliver(t, 100, abort); got.err == nil || runErr == nil || stored != 0 {
-			t.Fatalf("%s: a result that could not be stored should not count as delivered: %+v run=%v stored=%d", name, got, runErr, stored)
-		}
-	}
-	// A result that failed to be stored when injected is stored once the run ends.
-	if got, runErr, stored := deliver(t, 1, false); got.err != nil || got.delivery != ResultSavedToHistory || runErr == nil || stored != 1 {
-		t.Fatalf("the result should be stored when the run ends: %+v run=%v stored=%d", got, runErr, stored)
+			<-client.started
+			if err := run.FollowUp(Text("继续")); err != nil {
+				t.Fatal(err)
+			}
+			type outcome struct {
+				delivery TaskResultDelivery
+				err      error
+			}
+			delivered := make(chan outcome, 1)
+			go func() {
+				d, err := r.DeliverTaskResult(bg, tool.Task{ID: "t", SessionID: "s", Status: tool.TaskCompleted})
+				delivered <- outcome{d, err}
+			}()
+			waitFor(t, "the result to be queued", func() bool {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				return len(run.notices) > 0
+			})
+			pending := 0
+			if tt.abort {
+				pending = len(run.Abort().FollowUp)
+			}
+			close(client.release)
+			result, err := run.Wait(bg)
+			if (err != nil) != tt.runFails {
+				t.Fatalf("run error: %v", err)
+			}
+			if got := <-delivered; got.delivery != tt.delivery || (got.err != nil) != tt.failed {
+				t.Fatalf("wrong delivery: %+v", got)
+			}
+			if pending += len(result.Pending.Steer) + len(result.Pending.FollowUp); pending != tt.pending {
+				t.Fatalf("pending messages: got %d, want %d", pending, tt.pending)
+			}
+			var roles []string
+			for _, msg := range saved(t, tt.store, "s") {
+				switch {
+				case isTaskResult(msg):
+					roles = append(roles, "result")
+				case msg.ChatMessage.StopReason != chat.StopReasonAborted:
+					roles = append(roles, string(msg.Type))
+				}
+			}
+			if got := strings.Join(roles, ","); got != tt.roles {
+				t.Fatalf("stored messages: got %s, want %s", got, tt.roles)
+			}
+		})
 	}
 }
 
