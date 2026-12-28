@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/coldcoder126/rein/chat"
 	"github.com/coldcoder126/rein/chat/chattest"

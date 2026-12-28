@@ -30,7 +30,7 @@ func TestBuildParamsReasoning(t *testing.T) {
 		{"models that cannot turn thinking off use the lowest effort", Config{Model: sonnet55}, chat.Options{Reasoning: chat.ReasoningOff},
 			[]string{`"effort":"low"`, `"block_binding":{"prefix_mismatch_behavior":"drop_block"}`}, nil},
 		{"models that can turn it off send disabled", Config{Model: haiku55}, chat.Options{Reasoning: chat.ReasoningOff, Temperature: chat.Float(0.2)},
-			[]string{`"thinking":{"type":"disabled"}`, `"temperature":0.2`}, []string{`"output_config"`, `"block_binding"`}},
+			[]string{`"thinking":{"type":"disabled"}`}, []string{`"output_config"`, `"block_binding"`, `"temperature"`}},
 		{"older models use a budget and raise max_tokens", Config{Model: haiku45}, chat.Options{Reasoning: chat.ReasoningMedium, MaxTokens: 1000},
 			[]string{`"budget_tokens":8192`, `"type":"enabled"`, `"max_tokens":9192`}, []string{`"output_config"`, `"block_binding"`}},
 		{"budget within the model output limit", Config{Model: Model{Name: "m", MaxOutputTokens: 4096, Compat: Compat{NoAdaptiveThinking: true}}}, chat.Options{Reasoning: chat.ReasoningHigh},

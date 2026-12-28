@@ -178,7 +178,8 @@ func ForceTool(name string) ToolChoice { return ToolChoice{Mode: ToolChoiceTool,
 // The model is not among them: a Client talks to one model, and another model is another Client.
 type Options struct {
 	MaxTokens int
-	// Temperature uses the model default when nil; it can be set to 0 explicitly.
+	// Temperature uses the model default when nil; it can be set to 0 explicitly. The Anthropic API does not take one, so
+	// that provider ignores it.
 	Temperature *float64
 	// Output, when set, requires output that follows a JSON Schema; see OutputFormat.
 	Output *OutputFormat

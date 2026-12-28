@@ -119,7 +119,7 @@ func TestServerToolRecordsAreReplayedVerbatim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(params.Messages[1].Content); n != 1 {
+	if n := len(params.Messages[1].OfAssistant.Content); n != 1 {
 		t.Fatalf("only the tool call should remain, got %d blocks", n)
 	}
 }

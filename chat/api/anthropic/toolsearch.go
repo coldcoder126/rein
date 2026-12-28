@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/packages/param"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 
 	"github.com/coldcoder126/rein/chat"
 )

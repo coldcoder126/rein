@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/coldcoder126/rein/chat"
 )

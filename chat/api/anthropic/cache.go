@@ -1,7 +1,7 @@
 package anthropic
 
 import (
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -24,8 +24,8 @@ func markLastBlock(msgs []goanthropic.MessageParam, cc *goanthropic.CacheControl
 	if cc == nil || len(msgs) == 0 {
 		return
 	}
-	last := msgs[len(msgs)-1]
-	if last.Role != goanthropic.MessageParamRoleUser || len(last.Content) == 0 {
+	last := msgs[len(msgs)-1].OfUser
+	if last == nil || len(last.Content) == 0 {
 		return
 	}
 	if slot := last.Content[len(last.Content)-1].GetCacheControl(); slot != nil {

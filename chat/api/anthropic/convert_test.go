@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -41,23 +41,11 @@ func TestBuildParamsAddsSystemPromptAndTools(t *testing.T) {
 	}
 }
 
-func TestBuildParamsTemperatureZeroIsSent(t *testing.T) {
-	client := mustNew(Config{Model: sonnet55})
-	params, err := client.buildParams(chat.Request{
-		Options:  chat.Options{Temperature: chat.Float(0)},
-		Messages: []chat.Message{chat.NewUserTextMessage("你好")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(params)
-	if !strings.Contains(string(raw), `"temperature":0`) {
-		t.Fatalf("an explicit temperature=0 should be sent: %s", raw)
-	}
-	params, _ = client.buildParams(chat.Request{Messages: []chat.Message{chat.NewUserTextMessage("你好")}})
-	raw, _ = json.Marshal(params)
-	if strings.Contains(string(raw), `"temperature"`) {
-		t.Fatalf("temperature should not be sent when unset: %s", raw)
+// The Messages API rejects sampling parameters, so a temperature meant for other providers is left out.
+func TestBuildParamsLeavesOutTemperature(t *testing.T) {
+	got := paramsJSON(t, mustNew(Config{Model: sonnet55}), chat.Request{Options: chat.Options{Temperature: chat.Float(0)}})
+	if strings.Contains(got, `"temperature"`) {
+		t.Fatalf("temperature should not be sent: %s", got)
 	}
 }
 

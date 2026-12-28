@@ -1,7 +1,7 @@
 package anthropic
 
 import (
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -20,23 +20,23 @@ var thinkingBudgets = map[chat.ReasoningLevel]int64{
 	chat.ReasoningMax:    65_536,
 }
 
-// applyReasoning sets thinking / output_config from the provider-neutral effort and reports whether thinking is on for this request.
+// applyReasoning sets thinking / output_config from the provider-neutral effort.
 // maxOutput is the model's output limit, 0 when it declares none. maxTokensExplicit means max_tokens is the answer limit set by the
 // caller: budget thinking shares max_tokens with the answer, so the budget is added to the limit to keep thinking from crowding out the answer.
-func applyReasoning(params *goanthropic.MessageNewParams, level chat.ReasoningLevel, compat Compat, maxOutput int, maxTokensExplicit bool) (bool, error) {
+func applyReasoning(params *goanthropic.MessageNewParams, level chat.ReasoningLevel, compat Compat, maxOutput int, maxTokensExplicit bool) error {
 	if level == "" {
-		return false, nil
+		return nil
 	}
 	budget, ok := thinkingBudgets[level]
 	switch {
 	case level == chat.ReasoningOff && !compat.NoDisableThinking:
 		params.Thinking = goanthropic.ThinkingConfigParamUnion{OfDisabled: &goanthropic.ThinkingConfigDisabledParam{}}
-		return false, nil
+		return nil
 	case level == chat.ReasoningOff:
 		// Thinking stays on at the lowest effort.
 		level, budget = chat.ReasoningLow, minThinkingBudget
 	case !ok:
-		return false, &chat.Error{Kind: chat.KindInvalidRequest, Message: "anthropic: unknown reasoning level " + string(level)}
+		return &chat.Error{Kind: chat.KindInvalidRequest, Message: "anthropic: unknown reasoning level " + string(level)}
 	}
 
 	if !compat.NoAdaptiveThinking {
@@ -50,7 +50,7 @@ func applyReasoning(params *goanthropic.MessageNewParams, level chat.ReasoningLe
 			Display: goanthropic.ThinkingConfigAdaptiveDisplaySummarized,
 		}}
 		params.OutputConfig.Effort = goanthropic.OutputConfigEffort(level)
-		return true, nil
+		return nil
 	}
 
 	answer := int64(minAnswerTokens)
@@ -64,25 +64,25 @@ func applyReasoning(params *goanthropic.MessageNewParams, level chat.ReasoningLe
 	budget = min(budget, params.MaxTokens-answer)
 	if budget < minThinkingBudget {
 		// The output limit is too small for the minimum thinking budget.
-		return false, nil
+		return nil
 	}
 	params.Thinking = goanthropic.ThinkingConfigParamUnion{OfEnabled: &goanthropic.ThinkingConfigEnabledParam{
 		BudgetTokens: budget,
 		Display:      goanthropic.ThinkingConfigEnabledDisplaySummarized,
 	}}
-	return true, nil
+	return nil
 }
 
 // bindThinking sets thinking.block_binding, so a replayed thinking block whose conversation changed is handled as
-// Config.PrefixMismatch says, and reports whether it did. Thinking left unset is sent as adaptive, which is what the
-// models do anyway, to give the setting a place; disabled thinking cannot carry it, and budget thinking models do not know it.
-func (c *Client) bindThinking(params *goanthropic.MessageNewParams) bool {
+// Config.PrefixMismatch says. Thinking left unset is sent as adaptive, which is what the models do anyway, to give the
+// setting a place; disabled thinking cannot carry it, and budget thinking models do not know it.
+func (c *Client) bindThinking(params *goanthropic.MessageNewParams) {
 	behavior := c.cfg.PrefixMismatch
 	if behavior == "" {
 		behavior = PrefixMismatchDrop
 	}
 	if c.compat.NoThinkingBinding || c.compat.NoAdaptiveThinking {
-		return false
+		return
 	}
 	t := &params.Thinking
 	if t.OfAdaptive == nil && t.OfEnabled == nil && t.OfDisabled == nil {
@@ -94,10 +94,7 @@ func (c *Client) bindThinking(params *goanthropic.MessageNewParams) bool {
 		t.OfAdaptive.SetExtraFields(binding)
 	case t.OfEnabled != nil:
 		t.OfEnabled.SetExtraFields(binding)
-	default:
-		return false
 	}
-	return true
 }
 
 // blockBound reports whether params carry thinking.block_binding, which needs the beta header.

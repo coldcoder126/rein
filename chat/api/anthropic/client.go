@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -128,12 +128,11 @@ func (c *Client) newSDKClient(ctx context.Context) (goanthropic.Client, error) {
 		}
 		apiKey = key
 	}
-	// The SDK also reads credentials from the environment; the header of the other scheme is removed so that a key
-	// found there is never sent along to this endpoint.
-	if c.cfg.Endpoint.Auth == AuthBearer {
-		opts = append(opts, option.WithHeaderDel("X-Api-Key"), option.WithAuthToken(apiKey))
-	} else {
-		opts = append(opts, option.WithHeaderDel("Authorization"), option.WithAPIKey(apiKey))
+	// A key given here replaces any the SDK finds in the environment. The SDK sends it as a bearer token either way,
+	// so for AuthAPIKey it is moved to x-api-key, the only header some compatible endpoints read.
+	opts = append(opts, option.WithAPIKey(apiKey))
+	if c.cfg.Endpoint.Auth == AuthAPIKey {
+		opts = append(opts, option.WithHeader("X-Api-Key", apiKey), option.WithHeaderDel("Authorization"))
 	}
 	if c.cfg.Endpoint.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(c.cfg.Endpoint.BaseURL))

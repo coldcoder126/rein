@@ -2,6 +2,17 @@
 
 Breaking changes and notable additions per release. Before v1 any release may break the API.
 
+## Unreleased
+
+### Breaking
+
+- Anthropic: built on anthropic-sdk-go v2, which speaks API version 2026-10-21. `Options.Temperature` is ignored, as that version rejects sampling parameters; this also holds for compatible endpoints and older models. A stream that receives nothing for 5 minutes now fails.
+- MCP: numbers in `structuredContent`, which goes to `Result.Details`, are `json.Number` instead of `float64`, so large integers keep their precision (go-sdk v1.9.1).
+
+### Changed
+
+- Updated openai-go to v4.16.1, genai to v1.85.0 and golang.org/x/image to v0.49.0.
+
 ## v0.3.4 (2026-12-14)
 
 ### Added

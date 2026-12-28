@@ -60,7 +60,7 @@ func TestIntegrationStreamText(t *testing.T) {
 	}
 }
 
-// Every model generation should accept the thinking parameters, including with temperature set, thinking off, and the default behavior.
+// Every model generation should accept the thinking parameters, including thinking off and the default behavior; the temperature, which the API rejects, is left out.
 func TestIntegrationReasoningLevels(t *testing.T) {
 	cases := []struct {
 		model Model

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	goanthropic "github.com/anthropics/anthropic-sdk-go"
+	goanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -62,18 +62,10 @@ func (c *Client) buildParams(req chat.Request) (goanthropic.MessageNewParams, er
 			reasoning = ""
 		}
 	}
-	thinking, err := applyReasoning(&params, reasoning, c.compat, maxOutput, req.MaxTokens > 0)
-	if err != nil {
+	if err := applyReasoning(&params, reasoning, c.compat, maxOutput, req.MaxTokens > 0); err != nil {
 		return goanthropic.MessageNewParams{}, err
 	}
-	// An explicit temperature is kept when thinking was left unset, so it is not stated there.
-	if thinking || req.Temperature == nil {
-		thinking = c.bindThinking(&params) || thinking
-	}
-	// The API does not accept a custom temperature with thinking on.
-	if req.Temperature != nil && !thinking {
-		params.Temperature = goanthropic.Float(*req.Temperature)
-	}
+	c.bindThinking(&params)
 	if len(req.Tools) > 0 {
 		tools, err := convertTools(req.Tools, search)
 		if err != nil {
