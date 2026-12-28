@@ -177,7 +177,8 @@ func TestGeneralSubAgentUsesTheRunModel(t *testing.T) {
 	if _, err := runSync(r, bg, "p", Text("开始"), WithModel(other)); err != nil {
 		t.Fatal(err)
 	}
-	if f := rec.wait(t); f.task.Status != tool.TaskCompleted || len(other.Requests()) != 3 || len(base.Requests()) != 0 {
+	// The run calls the model twice and the sub-agent once; a result arriving before the run ends adds one more call.
+	if f := rec.wait(t); f.task.Status != tool.TaskCompleted || len(other.Requests()) < 3 || len(base.Requests()) != 0 {
 		t.Fatalf("the general sub-agent should run on the run's model: %+v requests=%d/%d", f.task, len(other.Requests()), len(base.Requests()))
 	}
 }
@@ -324,13 +325,22 @@ func TestTaskToolStatusAndStop(t *testing.T) {
 		b.ToolCall("s2", tasktool.ToolName, []byte(`{"action":"stop","id":"`+id+`"}`))
 		b.Done(chat.StopReasonToolUse)
 	}
+	rec := newTaskRecorder()
+	// stop returns once the task has ended, just before its result is sent, so the last reply waits for the result to arrive.
+	sayAfterResult := func(ctx context.Context, b *chat.Builder) {
+		waitFor(t, "the task's result to reach the run", func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return len(rec.finished) > 0 || len(r.active["parent"].notices) > 0
+		})
+		chattest.Say("已经停下了")(ctx, b)
+	}
 	mainClient := newClient(
 		chattest.CallTools(subAgentCall("c1", `{"agent":"worker","task":"很慢的任务"}`)),
 		statusAndStop,
-		chattest.Say("已经停下了"),
+		sayAfterResult,
 	)
 	workerClient := newGatedClient(chattest.Say("不会完成"))
-	rec := newTaskRecorder()
 	r, _ = newSubAgentRunner(t, mainClient, workerClient, rec)
 	r.agent.SequentialTools = true
 
