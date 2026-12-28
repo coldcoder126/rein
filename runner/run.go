@@ -144,8 +144,9 @@ type runState struct {
 	// model is the model of this run: the one given by WithModel, or Agent.Model.
 	model  chat.Client
 	result *Result
-	// batches are messages taken from the queues and waiting for the Agent to inject them. They are stored only when actually injected,
-	// so messages that were canceled or never injected because the turns ran out do not enter history.
+	// batches are messages taken from the queues and waiting for the Agent to inject them. They are stored when actually injected,
+	// so messages that were canceled or never injected because the turns ran out do not enter history. There are two exceptions:
+	// messages the converter turns into nothing are stored at once, and task results not injected are stored when the run ends.
 	batches []injectBatch
 	// runContext is the run-scoped context of this run, merged again whenever the history is rebuilt mid-run,
 	// before the message with the ID contextBefore (see mergeRunContext).

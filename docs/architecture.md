@@ -317,7 +317,7 @@ Background tasks spawned by the main run (sub-agents, background commands and so
 ### When messages are stored
 
 - The user message is stored before the run starts; assistant and tool messages are stored as each one ends.
-- Steer / follow-up messages are stored when actually injected, and those canceled or not injected in time never enter history; background task result notices are the exception, and those not injected are still stored when the run ends.
+- Steer / follow-up messages are stored when actually injected, and those canceled or not injected in time never enter history. There are two exceptions: messages the converter turns into nothing are stored at once, and background task result notices not injected are still stored when the run ends.
 - Every message carries the `RunID` of the run it was written in (manual compaction and background task results written while idle count as runs), so all messages of a run can be retrieved by it.
 - Failed or canceled assistant messages are stored as usual and excluded by the chat layer when replayed to the model. Storing ignores the run's cancellation, so store implementations need not handle a canceled `ctx`.
 - History left with tool calls but no results by an interrupted process is filled in by the chat layer on the next load, so it can simply continue.

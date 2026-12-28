@@ -13,13 +13,13 @@ import (
 // to correct or add to the task in progress. It never interrupts tools that are executing.
 // It returns ErrNotRunning once the run is finishing, and for occupations that do not run the Agent (compaction, task results).
 func (run *Run) Steer(in Input) error {
-	return run.enqueue(in, func() *[]session.Message { return &run.steer })
+	return run.enqueue(in, &run.steer)
 }
 
 // FollowUp queues a follow-up message, injected when the model gives its final reply and the run would end; the current task is not affected.
 // It returns ErrNotRunning in the same cases as Steer.
 func (run *Run) FollowUp(in Input) error {
-	return run.enqueue(in, func() *[]session.Message { return &run.followUp })
+	return run.enqueue(in, &run.followUp)
 }
 
 // Abort cancels the run and returns the queued messages not yet injected (they do not enter history); it returns an empty queue
@@ -35,7 +35,8 @@ func (run *Run) Abort() Queue {
 	return run.drainQueues()
 }
 
-func (run *Run) enqueue(in Input, queue func() *[]session.Message) error {
+// enqueue adds a message to queue, a field of run that is only read and written while holding Runner.mu.
+func (run *Run) enqueue(in Input, queue *[]session.Message) error {
 	content, err := in.blocks()
 	if err != nil {
 		return err
@@ -49,8 +50,7 @@ func (run *Run) enqueue(in Input, queue func() *[]session.Message) error {
 	if run.ending {
 		return ErrNotRunning
 	}
-	q := queue()
-	*q = append(*q, msg)
+	*queue = append(*queue, msg)
 	run.queueChanged = true
 	return nil
 }
