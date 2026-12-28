@@ -87,7 +87,7 @@ func (l *loop) request(turnIndex int, messages []chat.Message) chat.Request {
 	return req
 }
 
-// cloneMessages copies messages for middlewares to change, sharing only the read-only bytes; see chat.Message.Clone.
+// cloneMessages copies messages for middlewares to change, sharing only what is read-only; see chat.Message.Clone.
 func cloneMessages(in []chat.Message) []chat.Message {
 	out := make([]chat.Message, len(in))
 	for i, msg := range in {

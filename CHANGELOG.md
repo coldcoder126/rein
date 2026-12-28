@@ -26,6 +26,7 @@ Breaking changes and notable additions per release. Before v1 any release may br
 - The `ToolCall` of an Agent event is a snapshot; it was shared with the model stream, a data race.
 - Middlewares changing the messages of a model request or `TurnResult.Messages` in place changed the caller's input and the run's result, a data race when runs shared them; both are now copies.
 - An error from the Agent's event handler always stops the run: one returned to a tool's `Update` could be swallowed, and tools waiting their turn still ran.
+- A tool call waiting in a middleware, such as for approval, no longer runs once the run is canceled or its event handler has failed.
 - `agent.SideCall` in `WrapRun` before `next` sent a request without the system prompt and tools; it now returns an error.
 - A run that a middleware ends with `StatusMaxTurns` returns `ErrMaxTurnsExceeded` instead of nil.
 - `Run.Events` stops as soon as its context is done instead of handing over the recorded events first.

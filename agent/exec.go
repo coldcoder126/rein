@@ -162,6 +162,10 @@ func (l *loop) wrapAndExecute(ctx context.Context, inv *ToolInvocation) (result 
 	}
 	original := inv.Args // read-only, so kept without a copy
 	next := func(ctx context.Context, inv *ToolInvocation) *tool.Result {
+		// The run may have stopped while a middleware waited, such as for approval.
+		if ctx.Err() != nil || l.emitErr.Load() != nil {
+			return errorResult(abortedCallText)
+		}
 		if !bytes.Equal(inv.Args, original) {
 			if err := validateArgs(inv.Tool, inv.Args); err != nil {
 				return errorResult("arguments changed by a middleware are invalid: " + err.Error())

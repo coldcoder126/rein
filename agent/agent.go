@@ -107,7 +107,7 @@ type TurnInfo struct {
 }
 
 // TurnResult is the result of a turn. WrapTurn may change Status and Messages before passing it outward, and the loop continues from the outermost result.
-// The turn's messages were already emitted as events during the turn (the runner persists them from those), so changing Turn does not affect them.
+// Turn is read-only: its messages were already emitted as events during the turn (the runner persists them from those), which share their content.
 type TurnResult struct {
 	tool.RunInfo
 	TurnIndex int

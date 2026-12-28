@@ -424,3 +424,57 @@ func TestToolResultIsTruncated(t *testing.T) {
 		t.Fatal("this result should not be truncated under the default limit")
 	}
 }
+
+func TestToolWaitingInMiddlewareDoesNotRunOnceTheRunStops(t *testing.T) {
+	sinkErr := errors.New("事件处理失败")
+	for _, tt := range []struct {
+		name   string
+		cancel bool
+		want   error
+	}{
+		{"event handler fails", false, sinkErr},
+		{"run is canceled", true, context.Canceled},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			waiting, approved := make(chan struct{}), make(chan struct{})
+			// stop ends the run while the other call waits for approval, which then comes.
+			stop := stubTool{name: "stop", run: func(ctx *tool.Context, _ json.RawMessage) (*tool.Result, error) {
+				<-waiting
+				if tt.cancel {
+					cancel()
+				} else if err := ctx.Update(tool.Update{}); err == nil {
+					t.Error("the update should fail")
+				}
+				close(approved)
+				return tool.Text("好"), nil
+			}}
+			var ran atomic.Bool
+			write := stubTool{name: "write", run: func(*tool.Context, json.RawMessage) (*tool.Result, error) {
+				ran.Store(true)
+				return tool.Text("已写入"), nil
+			}}
+			approval := Middleware{WrapTool: func(ctx context.Context, inv *ToolInvocation, next ToolNext) (*tool.Result, error) {
+				if inv.Call.Name == "write" {
+					close(waiting)
+					<-approved
+				}
+				return next(ctx, inv), nil
+			}}
+			_, err := (&Agent{
+				Model:       chattest.NewClient(chattest.CallTools(call("1", "stop", ""), call("2", "write", ""))),
+				Tools:       []tool.Tool{stop, write},
+				Middlewares: []Middleware{approval},
+			}).Run(ctx, Input{Messages: user("执行"), Emit: func(_ context.Context, event Event) error {
+				if event.Type == EventToolExecutionUpdate {
+					return sinkErr
+				}
+				return nil
+			}})
+			if !errors.Is(err, tt.want) || ran.Load() {
+				t.Fatalf("the approved tool should not run: ran=%v err=%v", ran.Load(), err)
+			}
+		})
+	}
+}

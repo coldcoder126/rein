@@ -98,6 +98,8 @@ const (
 //
 // A user message's Content may mix text and media; an assistant message's Content may mix text, thinking, tool calls and generated images;
 // a tool result message uses ToolCallID, ToolName, IsError and Details.
+//
+// What Details points to is read-only like the bytes of a ContentBlock: assign a new value to change it.
 type Message struct {
 	Role    Role           `json:"role"`
 	Content []ContentBlock `json:"content,omitempty"`
@@ -153,8 +155,8 @@ func (m Message) ToolCalls() []ToolCall {
 	return calls
 }
 
-// Clone returns a copy of the message whose blocks can be changed without affecting m. The bytes the blocks point to are
-// shared, as they are read-only (see ContentBlock), so a copy costs the same however large its media.
+// Clone returns a copy of the message whose blocks can be changed without affecting m. The bytes the blocks point to and
+// what Details points to are shared, as they are read-only (see ContentBlock and Message), so a copy costs the same however large its media.
 func (m Message) Clone() Message {
 	out := m
 	out.Content = CloneBlocks(m.Content)
