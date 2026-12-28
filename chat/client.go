@@ -112,6 +112,8 @@ type ReasoningLevel string
 
 const (
 	// ReasoningOff turns thinking off; models that cannot turn it off use the lowest effort.
+	// The exception is Gemini: models that cannot turn it off, such as Gemini 4, may reject the request, so use
+	// ReasoningLow with them.
 	ReasoningOff    ReasoningLevel = "off"
 	ReasoningLow    ReasoningLevel = "low"
 	ReasoningMedium ReasoningLevel = "medium"
