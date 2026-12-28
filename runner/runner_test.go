@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1164,19 +1165,22 @@ func TestTaskResultDeliveredWhileRunning(t *testing.T) {
 		name  string
 		store noticeStore
 		conv  MessageConverter
-		abort bool
+		// steer queues a steer message too, taken together with the result.
+		steer, abort bool
 		// roles are the stored messages, with task results as "result".
 		roles            string
 		delivery         TaskResultDelivery
 		failed, runFails bool
-		pending          int
+		// pending counts the steer and follow-up messages that come back.
+		pending [2]int
 	}{
 		{name: "injected", roles: "user,assistant,result,assistant,user,assistant", delivery: ResultInjectedIntoRun},
-		{name: "stored at the end of an aborted run", abort: true, roles: "user,result", delivery: ResultSavedToHistory, runFails: true, pending: 1},
-		{name: "store fails on injection", store: noticeStore{fail: true}, roles: "user,assistant", delivery: ResultInjectedIntoRun, failed: true, runFails: true, pending: 1},
-		{name: "store fails at the end", store: noticeStore{fail: true}, abort: true, roles: "user", delivery: ResultSavedToHistory, failed: true, runFails: true, pending: 1},
-		{name: "store fails after writing", store: noticeStore{fail: true, written: true}, roles: "user,assistant,result", delivery: ResultInjectedIntoRun, failed: true, runFails: true, pending: 1},
-		{name: "conversion fails", conv: noticeConverter{errors.New("转换失败")}, roles: "user,assistant,result", delivery: ResultSavedToHistory, runFails: true, pending: 1},
+		{name: "stored at the end of an aborted run", abort: true, roles: "user,result", delivery: ResultSavedToHistory, runFails: true, pending: [2]int{0, 1}},
+		{name: "store fails on injection", store: noticeStore{fail: true}, roles: "user,assistant", failed: true, runFails: true, pending: [2]int{0, 1}},
+		{name: "store fails on injection with a steer message", store: noticeStore{fail: true}, steer: true, roles: "user,assistant", failed: true, runFails: true, pending: [2]int{1, 1}},
+		{name: "store fails at the end", store: noticeStore{fail: true}, abort: true, roles: "user", failed: true, runFails: true, pending: [2]int{0, 1}},
+		{name: "store fails after writing", store: noticeStore{fail: true, written: true}, roles: "user,assistant,result", failed: true, runFails: true, pending: [2]int{0, 1}},
+		{name: "conversion fails", conv: noticeConverter{errors.New("转换失败")}, roles: "user,assistant,result", delivery: ResultSavedToHistory, runFails: true, pending: [2]int{0, 1}},
 		// The follow-up injected next must not be taken for the hidden result.
 		{name: "converted to nothing", conv: noticeConverter{}, roles: "user,assistant,result,user,assistant", delivery: ResultSavedToHistory},
 	}
@@ -1193,6 +1197,11 @@ func TestTaskResultDeliveredWhileRunning(t *testing.T) {
 			if err := run.FollowUp(Text("继续")); err != nil {
 				t.Fatal(err)
 			}
+			if tt.steer {
+				if err := run.Steer(Text("转向")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			type outcome struct {
 				delivery TaskResultDelivery
 				err      error
@@ -1207,9 +1216,9 @@ func TestTaskResultDeliveredWhileRunning(t *testing.T) {
 				defer r.mu.Unlock()
 				return len(run.notices) > 0
 			})
-			pending := 0
+			var aborted Queue
 			if tt.abort {
-				pending = len(run.Abort().FollowUp)
+				aborted = run.Abort()
 			}
 			close(client.release)
 			result, err := run.Wait(bg)
@@ -1219,8 +1228,8 @@ func TestTaskResultDeliveredWhileRunning(t *testing.T) {
 			if got := <-delivered; got.delivery != tt.delivery || (got.err != nil) != tt.failed {
 				t.Fatalf("wrong delivery: %+v", got)
 			}
-			if pending += len(result.Pending.Steer) + len(result.Pending.FollowUp); pending != tt.pending {
-				t.Fatalf("pending messages: got %d, want %d", pending, tt.pending)
+			if got := [2]int{len(aborted.Steer) + len(result.Pending.Steer), len(aborted.FollowUp) + len(result.Pending.FollowUp)}; got != tt.pending {
+				t.Fatalf("pending steer and follow-up messages: got %v, want %v", got, tt.pending)
 			}
 			var roles []string
 			for _, msg := range saved(t, tt.store, "s") {
@@ -1235,6 +1244,100 @@ func TestTaskResultDeliveredWhileRunning(t *testing.T) {
 				t.Fatalf("stored messages: got %s, want %s", got, tt.roles)
 			}
 		})
+	}
+}
+
+const queuedText = "排队的消息"
+
+func isQueued(messages []session.Message) bool {
+	return len(messages) == 1 && messages[0].Text() == queuedText
+}
+
+// queuedStore counts the writes of the queued message and, with fail set, fails them after writing, like a failed sync.
+type queuedStore struct {
+	*session.MemoryStore
+	fail   bool
+	writes atomic.Int32
+}
+
+func (s *queuedStore) AppendMessages(ctx context.Context, sessionID string, messages ...session.Message) error {
+	if err := s.MemoryStore.AppendMessages(ctx, sessionID, messages...); err != nil || !isQueued(messages) {
+		return err
+	}
+	s.writes.Add(1)
+	if s.fail {
+		return errors.New("同步失败")
+	}
+	return nil
+}
+
+// queuedConverter converts the queued message with convert when it is set.
+type queuedConverter struct {
+	convert func() ([]chat.Message, error)
+}
+
+func (c queuedConverter) ToChatMessages(ctx context.Context, messages []session.Message) ([]chat.Message, error) {
+	if c.convert != nil && isQueued(messages) {
+		return c.convert()
+	}
+	return DefaultConverter{}.ToChatMessages(ctx, messages)
+}
+
+func TestMessagesNotInjectedReturnToTheirQueue(t *testing.T) {
+	nothing := func() ([]chat.Message, error) { return nil, nil }
+	tests := []struct {
+		name     string
+		convert  func() ([]chat.Message, error)
+		fail     bool
+		maxTurns int
+		writes   int32
+	}{
+		{name: "turn limit", maxTurns: 1},
+		{name: "conversion fails", convert: func() ([]chat.Message, error) { return nil, errors.New("转换失败") }},
+		{name: "converted to another role", convert: func() ([]chat.Message, error) {
+			return []chat.Message{{Role: chat.RoleAssistant, Content: []chat.ContentBlock{chat.Text("x")}}}, nil
+		}},
+		// The write is not tried again, which would store the message twice.
+		{name: "store fails on injection", fail: true, writes: 1},
+		{name: "store fails on a message converted to nothing", convert: nothing, fail: true, writes: 1},
+	}
+	for _, tt := range tests {
+		for _, followUp := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/followUp=%v", tt.name, followUp), func(t *testing.T) {
+				client := newGatedClient(chattest.Say("一"), chattest.Say("二"))
+				store := &queuedStore{MemoryStore: session.NewMemoryStore(), fail: tt.fail}
+				r, _ := newRunner(t, client, func(c *Config) {
+					c.Store, c.Converter, c.Agent.MaxTurns = store, queuedConverter{tt.convert}, tt.maxTurns
+				})
+				run, err := r.Start(bg, "s", Text("开始"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				<-client.started
+				enqueue := run.Steer
+				if followUp {
+					enqueue = run.FollowUp
+				}
+				if err := enqueue(Text(queuedText)); err != nil {
+					t.Fatal(err)
+				}
+				close(client.release)
+				result, err := run.Wait(bg)
+				if err == nil {
+					t.Fatal("the run should fail")
+				}
+				back, other := result.Pending.Steer, result.Pending.FollowUp
+				if followUp {
+					back, other = other, back
+				}
+				if !isQueued(back) || len(other) != 0 {
+					t.Fatalf("the message should come back in the queue it was sent to: %+v", result.Pending)
+				}
+				if got := store.writes.Load(); got != tt.writes {
+					t.Fatalf("writes of the message: got %d, want %d", got, tt.writes)
+				}
+			})
+		}
 	}
 }
 

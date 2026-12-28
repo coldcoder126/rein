@@ -288,7 +288,7 @@ A `Runner` holds one Agent and one store and serves any number of sessions: diff
 - `WithModel` runs this run on another model than `Agent.Model` (see `agent.Input.Model`); compaction during the run follows it, for the context limit and for generating the summary. `Agent.Model` may then be nil; `Start` and `Compact` fail at once when no model is given. So one Runner serves every model, and stopping, queues and background tasks do not depend on which model a session uses.
 - `WithContext` injects business context. By default it is written to the session and stays visible to later runs, so history only grows and the prompt cache and thinking of earlier runs stay valid. The run scope keeps it to this run, for large context that should not pile up; later runs are rebuilt without it, which rewrites the cache from that point and drops the thinking of the runs that had it. Source and kind follow the business layer's conventions, with no framework defaults.
 
-`Result.Status` gives the end status, and `Pending` the queued messages not injected in time. When the model fails, the run is canceled or the turn limit is reached, `Run.Wait` also returns a non-nil `error`, and `Result` is still valid.
+`Result.Status` gives the end status, and `Pending` the queued messages not injected in time, each in the queue it was sent to; after a store error some of them may be in history already. When the model fails, the run is canceled or the turn limit is reached, `Run.Wait` also returns a non-nil `error`, and `Result` is still valid.
 
 `Shutdown(ctx)` is for planned exits (deploys, scaling down, Ctrl+C), within a grace period such as Kubernetes' 30 seconds:
 
@@ -311,7 +311,7 @@ Background tasks spawned by the main run (sub-agents, background commands and so
 - Three callbacks track tasks of every kind, all called synchronously on the task's goroutine:
   - `OnTaskStarted`: after the task starts, called first.
   - `OnTaskProgressed`: every time the task reports progress, for live display. Sub-agent progress carries the run events of the child session, and background command progress carries the new output.
-  - `OnTaskFinished`: after the result has been sent back to the session, called last. With `ResultInjectedIntoRun` the main Agent is already handling it; with `ResultStartedRun` a run was started for it; with `ResultSavedToHistory` the main Agent has not seen it yet.
+  - `OnTaskFinished`: after the result has been sent back to the session, called last. With `ResultInjectedIntoRun` the main Agent is already handling it; with `ResultStartedRun` a run was started for it; with `ResultSavedToHistory` the main Agent has not seen it yet. An empty delivery means the result could not be stored, with the reason in `Task.Error`; `DeliverTaskResult` can send it again.
 - The concrete type of `Details` after a store round trip depends on the store implementation (a JSON store reads it back as a map).
 
 ### When messages are stored

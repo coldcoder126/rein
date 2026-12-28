@@ -269,3 +269,19 @@ func TestTaskWakeReportsAResultItCouldNotStore(t *testing.T) {
 		t.Fatalf("delivering a result the woken run could not store should fail: %v", err)
 	}
 }
+
+func TestDeliverTaskResultToIdleSessionReportsStoreFailure(t *testing.T) {
+	for _, wake := range []bool{false, true} {
+		r, _ := newRunner(t, newClient(chattest.Say("不应到达")), func(c *Config) {
+			c.Store = noticeStore{MemoryStore: session.NewMemoryStore(), fail: true}
+			c.TaskWake = func(context.Context, tool.Task) ([]RunOption, bool) { return nil, wake }
+		})
+		if err := r.store.EnsureSession(bg, session.Session{ID: "s"}); err != nil {
+			t.Fatal(err)
+		}
+		delivery, err := r.DeliverTaskResult(bg, tool.Task{ID: "t", SessionID: "s", Status: tool.TaskCompleted})
+		if err == nil || delivery != "" {
+			t.Fatalf("wake=%v: a result that was not stored should have no delivery: %q %v", wake, delivery, err)
+		}
+	}
+}

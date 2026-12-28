@@ -24,7 +24,9 @@ type Result struct {
 	Final    *session.Message
 	// Usage includes the tokens consumed by model calls, inside tools and generating summaries.
 	Usage chat.Usage
-	// Pending are the steer / follow-up messages not yet injected when the run ended; they did not enter history.
+	// Pending are the steer / follow-up messages not yet injected when the run ended, each in the queue it was sent to.
+	// They did not enter history, except that a store failing to write them may have kept some: when the run ended with
+	// a store error, check the history before sending them again.
 	// Messages taken by Abort are returned by Abort, not here.
 	Pending Queue
 }
@@ -204,16 +206,26 @@ func (r *Runner) process(ctx, runCtx context.Context, run *Run, content []chat.C
 	st.result.Pending = run.drainQueues()
 	run.queueChanged = run.queueChanged || len(st.result.Pending.Steer)+len(st.result.Pending.FollowUp) > 0
 	r.mu.Unlock()
-	// Of the messages taken but not injected, steer messages go back to the caller, and task result notices go before those still queued.
-	var steer, unseen []session.Message
-	for _, msg := range st.injecting() {
-		if msg.Kind == session.KindTaskResult {
-			unseen = append(unseen, msg)
-		} else {
-			steer = append(steer, msg)
+	// Messages taken but not injected go before those still queued: steer and follow-up messages back to the caller, task results to history.
+	var taken Queue
+	var unseen []session.Message
+	for _, batch := range st.batches {
+		if batch.saved {
+			continue
+		}
+		for _, msg := range batch.messages {
+			switch {
+			case msg.Kind == session.KindTaskResult:
+				unseen = append(unseen, msg)
+			case batch.followUp:
+				taken.FollowUp = append(taken.FollowUp, msg)
+			default:
+				taken.Steer = append(taken.Steer, msg)
+			}
 		}
 	}
-	st.result.Pending.Steer = append(steer, st.result.Pending.Steer...)
+	st.result.Pending.Steer = append(taken.Steer, st.result.Pending.Steer...)
+	st.result.Pending.FollowUp = append(taken.FollowUp, st.result.Pending.FollowUp...)
 	// Task results that were not injected must not be lost: write them to history so the model sees them in the next run.
 	saveErr := st.save(ctx, append(unseen, notices...)...)
 	if saveErr != nil && err == nil {
@@ -285,6 +297,8 @@ type runState struct {
 
 type injectBatch struct {
 	messages []session.Message
+	// followUp means its messages other than task results are follow-ups rather than steer messages.
+	followUp bool
 	// remaining is how many model messages this batch converts to (consecutive user messages are merged).
 	remaining int
 	saved     bool
@@ -424,7 +438,7 @@ func (st *runState) drain(ctx context.Context, queues ...*[]session.Message) ([]
 		return nil, nil
 	}
 	// Recorded before the conversion, so when that fails process still handles the messages at the end of the run.
-	st.batches = append(st.batches, injectBatch{messages: messages})
+	st.batches = append(st.batches, injectBatch{messages: messages, followUp: slices.Contains(queues, &st.run.followUp)})
 	batch := &st.batches[len(st.batches)-1]
 	converted, err := st.r.converter.ToChatMessages(ctx, messages)
 	if err != nil {
@@ -461,17 +475,6 @@ func (st *runState) saveBatch(ctx context.Context, batch *injectBatch, delivery 
 	}
 	batch.saved = true
 	return nil
-}
-
-// injecting returns the messages taken but not yet injected by the Agent.
-func (st *runState) injecting() []session.Message {
-	var out []session.Message
-	for _, batch := range st.batches {
-		if !batch.saved {
-			out = append(out, batch.messages...)
-		}
-	}
-	return out
 }
 
 func (st *runState) handleAgentEvent(ctx context.Context, event agent.Event) error {

@@ -274,6 +274,7 @@ func runSubAgent(ctx context.Context, child *Runner, sessionID string, in agent.
 // it is injected into the session's run, starts a run per Config.TaskWake, or is written to history. It is for tasks the business
 // layer tracked with OnTaskStarted and OnTaskFinished that a restart cut off: deliver them as TaskFailed with the reason in Error,
 // so the session does not wait for them forever. OnTaskFinished is not called. It returns ErrClosed after Shutdown.
+// The delivery is empty whenever an error is returned.
 func (r *Runner) DeliverTaskResult(ctx context.Context, t tool.Task) (TaskResultDelivery, error) {
 	if t.ID == "" || t.SessionID == "" {
 		return "", errors.New("runner: the task needs an ID and a SessionID")
@@ -299,7 +300,13 @@ func (r *Runner) DeliverTaskResult(ctx context.Context, t tool.Task) (TaskResult
 // deliverTaskResult sends a task's result back to the session that spawned it as a notice and returns how it was delivered:
 // while the session runs, the notice is queued until the run injects it or stores it while finishing;
 // while the session is idle, the notice starts a run when TaskWake asks for one (never after Shutdown), or else the session is occupied briefly and the notice is written to history.
-func (r *Runner) deliverTaskResult(ctx context.Context, t tool.Task) (TaskResultDelivery, error) {
+// The delivery is empty when the result could not be stored.
+func (r *Runner) deliverTaskResult(ctx context.Context, t tool.Task) (delivery TaskResultDelivery, err error) {
+	defer func() {
+		if err != nil {
+			delivery = ""
+		}
+	}()
 	msg := taskNotice(t)
 	sessionID := t.SessionID
 	ctx = context.WithoutCancel(ctx)

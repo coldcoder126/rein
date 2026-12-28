@@ -67,6 +67,7 @@ type Config struct {
 	OnTaskProgressed func(ctx context.Context, task tool.Task, update tool.TaskUpdate)
 	// OnTaskFinished is called after a task ends and its result has been sent back to the session that spawned it, exactly once per task and last.
 	// When delivery is ResultSavedToHistory the main Agent has not seen the result yet; TaskWake lets the Runner wake it instead.
+	// delivery is empty when the result could not be stored: task.Error then has the reason, and DeliverTaskResult can send it again.
 	OnTaskFinished func(ctx context.Context, task tool.Task, delivery TaskResultDelivery)
 
 	// TaskWake decides whether a task's result starts a run when it reaches an idle session, and with which options (WithModel,
