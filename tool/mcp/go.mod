@@ -3,7 +3,7 @@ module github.com/coldcoder126/rein/tool/mcp
 go 1.26.0
 
 require (
-	github.com/coldcoder126/rein v0.3.4
+	github.com/coldcoder126/rein v0.3.5
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 )
 
