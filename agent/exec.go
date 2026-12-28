@@ -163,7 +163,7 @@ func (l *loop) wrapAndExecute(ctx context.Context, inv *ToolInvocation) (result 
 			result = errorResult(fmt.Sprintf("tool %q panicked: %v", inv.Call.Name, r))
 		}
 	}()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || l.emitErr.Load() != nil {
 		return errorResult(abortedCallText)
 	}
 	original := inv.Args // read-only, so kept without a copy

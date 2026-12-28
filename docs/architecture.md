@@ -159,7 +159,7 @@ A run (one call to `Agent.Run`) is a two-level loop. One iteration of the inner 
 The error contract is the same for `Agent.Run`, `agent.RunJSON` and `runner.Run.Wait`: `error` is nil only on normal completion; a model failure returns a classified `*chat.Error`, cancellation returns the ctx error, and the turn limit returns `ErrMaxTurnsExceeded`, and in these cases `Result` is still valid.
 
 - A failed assistant message is included in the result, and `Final` keeps the error and the content generated so far. `MaxTurns` defaults to 20.
-- Invalid input, or a failing toolset, middleware or event handler, also returns an `error`, in which case `Result` may be nil.
+- Invalid input, or a failing toolset, middleware or event handler, also returns an `error`, in which case `Result` may be nil. After an event handler fails, no more events are emitted and no more tools start.
 
 ### Events
 
@@ -202,7 +202,7 @@ Limits (all with defaults):
 
 - `ToolTimeout`: timeout of a single execution, none by default. After a timeout an error result is returned and the loop continues without waiting for the tool, dropping its later progress, so tools should honor cancellation.
 - `MaxParallelTools`: concurrency within a batch, 8 by default.
-- `MaxToolResultBytes`: text limit of a single result, 100KB by default; beyond it the start and end are kept with a note of the bytes omitted, and media and `Details` are not affected.
+- `MaxToolResultBytes`: text limit of a single result, 100KB by default; beyond it the start and end are kept with a note of the bytes omitted (not counted in the limit), and media and `Details` are not affected.
 
 ## Built-in tools
 

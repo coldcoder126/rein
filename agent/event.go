@@ -60,5 +60,6 @@ func (e Event) delta(kind chat.EventType) string {
 	return e.AssistantEvent.Delta
 }
 
-// EventSink receives agent events. Returning an error stops the current run.
+// EventSink receives agent events. Returning an error stops the current run: no more events are emitted and no more tools start,
+// tools already running are awaited, and Run returns the error.
 type EventSink func(ctx context.Context, event Event) error

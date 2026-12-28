@@ -15,7 +15,8 @@ type SideCallOptions struct {
 }
 
 // SideCall makes a side call within the current run: a model call that is not a turn, made for a middleware's own purpose
-// (such as summarizing history). ctx must come from a hook of the run.
+// (such as summarizing history). ctx must come from a hook of the run, and the system prompt and tools must be resolved:
+// WrapRun can only make side calls after next.
 //
 // The request is built exactly like a turn's, from the system prompt, tools and options resolved for the run, with messages
 // in place of the history, and it goes through every WrapModel with TurnInfo.SideCall set. Keeping the request identical
@@ -77,6 +78,9 @@ func SetMessages(ctx context.Context, messages []chat.Message) error {
 }
 
 func (l *loop) sideCall(ctx context.Context, messages []chat.Message, opts SideCallOptions) (*chat.Message, error) {
+	if !l.resolved {
+		return nil, errors.New("agent: SideCall needs the resolved system prompt and tools; in WrapRun, call it after next")
+	}
 	info := TurnInfo{RunInfo: l.in.RunInfo, TurnIndex: l.result.Turns, SideCall: true}
 	req := l.request(info.TurnIndex, messages)
 	if opts.MaxTokens > 0 {

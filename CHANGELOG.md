@@ -24,6 +24,10 @@ Breaking changes and notable additions per release. Before v1 any release may br
 - Follow-up messages taken but not injected, for example at the turn limit, came back in `Result.Pending.Steer`; they are now in `Pending.FollowUp`.
 - OpenAI: tool arguments cut short by the output limit could not be stored and failed the run. Every provider now clears invalid arguments and ends with `length`.
 - The `ToolCall` of an Agent event is a snapshot; it was shared with the model stream, a data race.
+- Middlewares changing the messages of a model request or `TurnResult.Messages` in place changed the caller's input and the run's result, a data race when runs shared them; both are now copies.
+- An error from the Agent's event handler always stops the run: one returned to a tool's `Update` could be swallowed, and tools waiting their turn still ran.
+- `agent.SideCall` in `WrapRun` before `next` sent a request without the system prompt and tools; it now returns an error.
+- A run that a middleware ends with `StatusMaxTurns` returns `ErrMaxTurnsExceeded` instead of nil.
 - `Run.Events` stops as soon as its context is done instead of handing over the recorded events first.
 
 ## v0.3.4 (2026-12-14)

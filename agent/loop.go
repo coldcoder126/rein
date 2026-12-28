@@ -82,6 +82,8 @@ func (l *loop) statusError(ctx context.Context) error {
 			return l.modelErr
 		}
 		return &chat.Error{Kind: chat.KindUnknown, Message: "agent: a middleware ended the run as failed without a model error"}
+	case StatusMaxTurns:
+		return ErrMaxTurnsExceeded
 	case StatusAborted:
 		if err := ctx.Err(); err != nil {
 			return err
@@ -114,7 +116,9 @@ type loop struct {
 
 	instruction string
 	tools       []tool.Tool
-	messages    []chat.Message
+	// resolved means instruction and tools are settled, which model requests need.
+	resolved bool
+	messages []chat.Message
 	// beforeTurn is set while WrapTurn runs before calling next, the only time SetMessages may replace messages.
 	// It is atomic because the loop is reachable from tool goroutines through ctx.
 	beforeTurn atomic.Bool
@@ -123,6 +127,9 @@ type loop struct {
 	start  time.Time
 	// modelErr is the error of the latest model call, nil when it succeeded.
 	modelErr *chat.Error
+	// emitErr is the first error of the event handler. It stops the run: no event is emitted and no tool started after it.
+	// It is atomic because tools read it while running in parallel.
+	emitErr atomic.Pointer[error]
 }
 
 // resolve settles the system prompt and tool list of the run at its start; they do not change afterwards.
@@ -174,6 +181,7 @@ func (l *loop) resolve(ctx context.Context) error {
 		}
 		seen[name] = true
 	}
+	l.resolved = true
 	return nil
 }
 
@@ -189,10 +197,7 @@ func (l *loop) run(ctx context.Context) error {
 	for {
 		for more || len(pending) > 0 {
 			if l.result.Turns >= l.agent.MaxTurns {
-				if err := l.finish(ctx, StatusMaxTurns); err != nil {
-					return err
-				}
-				return ErrMaxTurnsExceeded
+				return l.finish(ctx, StatusMaxTurns)
 			}
 			status, next, err := l.turn(ctx, pending)
 			if err != nil {
@@ -300,7 +305,7 @@ func (l *loop) runTurn(ctx context.Context, info TurnInfo, pending []chat.Messag
 	if err := l.emit(ctx, Event{Type: EventTurnEnd, TurnIndex: turnIndex, Turn: &result.Turn}); err != nil {
 		return nil, false, err
 	}
-	result.Messages = slices.Clone(l.messages)
+	result.Messages = cloneMessages(l.messages)
 	return result, len(result.Turn.ToolResults) > 0 && !terminate, nil
 }
 
@@ -381,7 +386,7 @@ func (l *loop) request(turnIndex int, messages []chat.Message) chat.Request {
 	req := chat.Request{
 		Options:      l.agent.Options,
 		SystemPrompt: l.instruction,
-		Messages:     slices.Clone(messages),
+		Messages:     cloneMessages(messages),
 		Tools:        make([]chat.ToolDef, 0, len(l.tools)),
 	}
 	for _, t := range l.tools {
@@ -393,6 +398,15 @@ func (l *loop) request(turnIndex int, messages []chat.Message) chat.Request {
 	}
 	req.Metadata["turn_index"] = strconv.Itoa(turnIndex)
 	return req
+}
+
+// cloneMessages copies messages for middlewares to change, sharing only the read-only bytes; see chat.Message.Clone.
+func cloneMessages(in []chat.Message) []chat.Message {
+	out := make([]chat.Message, len(in))
+	for i, msg := range in {
+		out[i] = msg.Clone()
+	}
+	return out
 }
 
 func toolNames(defs []chat.ToolDef) map[string]bool {
@@ -424,7 +438,8 @@ func poll(ctx context.Context, fn func(context.Context) ([]chat.Message, error))
 	return fn(ctx)
 }
 
-// serializeEmit keeps the event handler from being called concurrently when tools run in parallel.
+// serializeEmit keeps the event handler from being called concurrently when tools run in parallel, and from being called again
+// once it has failed: every later event returns the same error, so the run ends with it even when a tool or middleware drops it.
 func (l *loop) serializeEmit() {
 	if l.in.Emit == nil {
 		return
@@ -434,6 +449,13 @@ func (l *loop) serializeEmit() {
 	l.in.Emit = func(ctx context.Context, event Event) error {
 		mu.Lock()
 		defer mu.Unlock()
-		return sink(ctx, event)
+		if err := l.emitErr.Load(); err != nil {
+			return *err
+		}
+		err := sink(ctx, event)
+		if err != nil {
+			l.emitErr.Store(&err)
+		}
+		return err
 	}
 }

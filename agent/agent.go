@@ -57,7 +57,7 @@ type Agent struct {
 	// On timeout an error result is returned and the loop continues without waiting for the tool, so tools should honor ctx cancellation.
 	ToolTimeout time.Duration
 	// MaxToolResultBytes limits the total bytes of text in a single tool result, 100000 by default, negative for no limit.
-	// Beyond it the start and end are kept with a note of how many bytes were omitted; images and Details are not affected.
+	// Beyond it the start and end are kept with a note of how many bytes were omitted, which does not count toward the limit; images and Details are not affected.
 	MaxToolResultBytes int
 
 	// Middlewares are this Agent's own middlewares, the first being outermost; see Middleware. Sub-agents do not inherit them;
@@ -107,7 +107,7 @@ type TurnResult struct {
 	// clearing StatusFailed recovers from the failure, and the loop calls the model again with Messages. It should then also replace Messages
 	// (by compacting history, for example), or the next turn fails the same way. The recovered turn also counts toward MaxTurns.
 	Status Status
-	// Messages is the full history including this turn; when the run continues it becomes the history of later turns, so replacing it compacts history.
+	// Messages is a copy of the full history including this turn; when the run continues it becomes the history of later turns, so replacing it compacts history.
 	// Result.Messages is still every message produced by the run and is not affected by the replacement.
 	Messages []chat.Message
 }
@@ -138,7 +138,7 @@ type Status string
 const (
 	// StatusCompleted means the model gave a final reply, or the run ended normally through WrapTurn or a tool's Terminate.
 	StatusCompleted Status = "completed"
-	// StatusMaxTurns means MaxTurns was reached; ErrMaxTurnsExceeded is returned as well.
+	// StatusMaxTurns means MaxTurns was reached, or a middleware ended the run so; ErrMaxTurnsExceeded is returned as well.
 	StatusMaxTurns Status = "max_turns"
 	// StatusFailed means a model call failed; Run also returns the corresponding *chat.Error.
 	StatusFailed Status = "failed"

@@ -405,7 +405,14 @@ func TestCancelDuringToolsPairsEveryCall(t *testing.T) {
 func TestEmitErrorWaitsForRunningTools(t *testing.T) {
 	boom := errors.New("emit 失败")
 	var finished atomic.Int32
+	// fast ends only once slow is running, as a tool not started yet would not run at all.
+	started := make(chan struct{})
+	fast := func(*tool.Context, json.RawMessage) (*tool.Result, error) {
+		<-started
+		return tool.Text("ok"), nil
+	}
 	slow := func(*tool.Context, json.RawMessage) (*tool.Result, error) {
+		close(started)
 		time.Sleep(30 * time.Millisecond)
 		finished.Add(1)
 		return tool.Text("ok"), nil
@@ -413,7 +420,7 @@ func TestEmitErrorWaitsForRunningTools(t *testing.T) {
 	_, err := (&Agent{
 		Model: chattest.NewClient(chattest.CallTools(call("1", "fast", ""), call("2", "slow", ""))),
 		Tools: []tool.Tool{
-			stubTool{name: "fast"}, stubTool{name: "slow", run: slow},
+			stubTool{name: "fast", run: fast}, stubTool{name: "slow", run: slow},
 		},
 	}).Run(context.Background(), Input{
 		Messages: user("执行"),
@@ -1365,5 +1372,134 @@ func TestToolCallEventsAreSnapshots(t *testing.T) {
 	}
 	if end := calls[chat.EventToolCallEnd]; end == nil || string(end.Arguments) != `{"q":"a"}` {
 		t.Fatalf("the end event should carry the arguments: %+v", end)
+	}
+}
+
+func TestMiddlewaresChangeCopiesOfTheMessages(t *testing.T) {
+	overwrite := func(messages []chat.Message) {
+		for i := range messages {
+			for j := range messages[i].Content {
+				messages[i].Content[j].Text = "改写"
+			}
+		}
+	}
+	middlewares := map[string]Middleware{
+		"BeforeModel": BeforeModel(func(_ context.Context, _ TurnInfo, req *chat.Request) error {
+			overwrite(req.Messages)
+			return nil
+		}),
+		"WrapTurn": {WrapTurn: func(ctx context.Context, _ TurnInfo, next TurnNext) (*TurnResult, error) {
+			result, err := next(ctx)
+			if err == nil {
+				overwrite(result.Messages)
+			}
+			return result, err
+		}},
+	}
+	for name, middleware := range middlewares {
+		t.Run(name, func(t *testing.T) {
+			input := user("原文")
+			// Two runs share the input, so the race detector also sees a write to it.
+			var wg sync.WaitGroup
+			for range 2 {
+				wg.Go(func() {
+					model := chattest.NewClient(chattest.CallTools(call("1", "look", "")), chattest.Say("完成"))
+					a := &Agent{Model: model, Tools: []tool.Tool{stubTool{name: "look"}}, Middlewares: []Middleware{middleware}}
+					result, err := a.Run(context.Background(), Input{Messages: input})
+					if err != nil || result.Messages[1].TextContent() != "look result" || result.Final.TextContent() != "完成" {
+						t.Errorf("the run's messages should not change: %+v %v", result, err)
+					}
+				})
+			}
+			wg.Wait()
+			if input[0].TextContent() != "原文" {
+				t.Fatalf("the caller's input should not change: %q", input[0].TextContent())
+			}
+		})
+	}
+}
+
+func TestEmitErrorStartsNoMoreTools(t *testing.T) {
+	sinkErr := errors.New("事件处理失败")
+	tests := []struct {
+		name string
+		fail EventType
+		// sequential runs the calls one by one; otherwise one runs at a time and the others wait for its slot.
+		sequential bool
+	}{
+		{"update, sequential", EventToolExecutionUpdate, true},
+		{"update, parallel", EventToolExecutionUpdate, false},
+		{"tool end, sequential", EventToolExecutionEnd, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var runs atomic.Int32
+			// The tool reports the failed update as an ordinary error of its own.
+			work := stubTool{name: "work", run: func(ctx *tool.Context, _ json.RawMessage) (*tool.Result, error) {
+				runs.Add(1)
+				if err := ctx.Update(tool.Update{}); err != nil {
+					return nil, fmt.Errorf("工具失败：%v", err)
+				}
+				return tool.Text("好"), nil
+			}}
+			model := chattest.NewClient(chattest.CallTools(call("1", "work", ""), call("2", "work", ""), call("3", "work", "")), chattest.Say("完成"))
+			var after int
+			failed := false
+			_, err := (&Agent{Model: model, Tools: []tool.Tool{work}, SequentialTools: tt.sequential, MaxParallelTools: 1}).Run(context.Background(), Input{
+				Messages: user("执行"),
+				Emit: func(_ context.Context, event Event) error {
+					if failed {
+						after++
+					}
+					if event.Type == tt.fail {
+						failed = true
+						return sinkErr
+					}
+					return nil
+				},
+			})
+			if !errors.Is(err, sinkErr) || len(model.Requests()) != 1 {
+				t.Fatalf("the run should end with the handler's error: %v, %d model calls", err, len(model.Requests()))
+			}
+			if runs.Load() != 1 || after != 0 {
+				t.Fatalf("no tool should start and no event follow after the error: %d runs, %d events", runs.Load(), after)
+			}
+		})
+	}
+}
+
+func TestMiddlewareEndsRunAtMaxTurns(t *testing.T) {
+	limit := Middleware{WrapTurn: func(ctx context.Context, _ TurnInfo, next TurnNext) (*TurnResult, error) {
+		result, err := next(ctx)
+		if err == nil {
+			result.Status = StatusMaxTurns
+		}
+		return result, err
+	}}
+	result, err := (&Agent{Model: chattest.NewClient(chattest.Say("一")), Middlewares: []Middleware{limit}}).Run(context.Background(), Input{Messages: user("开始")})
+	if !errors.Is(err, ErrMaxTurnsExceeded) || result.Status != StatusMaxTurns {
+		t.Fatalf("StatusMaxTurns should come with ErrMaxTurnsExceeded: %+v %v", result, err)
+	}
+}
+
+func TestSideCallNeedsTheResolvedRun(t *testing.T) {
+	var before, after error
+	wrap := Middleware{WrapRun: func(ctx context.Context, _ tool.RunInfo, next RunNext) (*Result, error) {
+		_, before = SideCall(ctx, user("总结"), SideCallOptions{})
+		result, err := next(ctx)
+		_, after = SideCall(ctx, user("总结"), SideCallOptions{})
+		return result, err
+	}}
+	model := chattest.NewClient(chattest.Say("一"), chattest.Say("二"))
+	if _, err := (&Agent{Model: model, Instruction: "系统", Middlewares: []Middleware{wrap}}).Run(context.Background(), Input{Messages: user("开始")}); err != nil {
+		t.Fatal(err)
+	}
+	if before == nil || after != nil {
+		t.Fatalf("a side call should fail before next and work after it: %v %v", before, after)
+	}
+	for _, req := range model.Requests() {
+		if req.SystemPrompt != "系统" {
+			t.Fatalf("every request should carry the system prompt: %+v", req)
+		}
 	}
 }
