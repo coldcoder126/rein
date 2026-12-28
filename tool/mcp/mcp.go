@@ -318,7 +318,8 @@ func (t *Tool) Execute(ctx *tool.Context, args json.RawMessage) (*tool.Result, e
 	return convert(res), nil
 }
 
-// convert turns an MCP tool result into a tool result: text and media become content blocks, and structured content goes to Details.
+// convert turns an MCP tool result into a tool result: text and media become content blocks, and structured content goes to Details,
+// with its numbers as json.Number.
 func convert(res *sdk.CallToolResult) *tool.Result {
 	out := &tool.Result{IsError: res.IsError, Details: res.StructuredContent}
 	for _, content := range res.Content {

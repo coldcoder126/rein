@@ -22,6 +22,7 @@ type testServer struct {
 	down     atomic.Bool
 	connects atomic.Int32
 	lists    atomic.Int32
+	listens  atomic.Int32
 	ttlMs    atomic.Int32
 	sessions []*sdk.ServerSession
 }
@@ -30,8 +31,11 @@ func newTestServer(t *testing.T, opts *sdk.ServerOptions) *testServer {
 	ts := &testServer{t: t, server: sdk.NewServer(&sdk.Implementation{Name: "test", Version: "v1"}, opts)}
 	ts.server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-			if method == "tools/list" {
+			switch method {
+			case "tools/list":
 				ts.lists.Add(1)
+			case "subscriptions/listen":
+				ts.listens.Add(1)
 			}
 			res, err := next(ctx, method, req)
 			if list, ok := res.(*sdk.ListToolsResult); ok {
@@ -158,7 +162,7 @@ func TestToolsAndCalls(t *testing.T) {
 		got.Content[1].Text != "embedded" || !strings.Contains(got.Content[2].Text, "file:///b.txt") {
 		t.Fatalf("wrong content conversion: %+v", got.Content)
 	}
-	if got := call(t, byName["stats"], `{}`); got.Content[0].Text != `{"count":2}` || got.Details.(map[string]any)["count"] != float64(2) {
+	if got := call(t, byName["stats"], `{}`); got.Content[0].Text != `{"count":2}` || got.Details.(map[string]any)["count"] != json.Number("2") {
 		t.Fatalf("structured content should go to Details and be mirrored as text: %+v", got)
 	}
 	if got := call(t, byName["fail"], `{}`); !got.IsError || got.Content[0].Text != "bad input" {
@@ -223,9 +227,13 @@ func TestUnavailableAndReconnect(t *testing.T) {
 		t.Fatalf("the next run should connect: %v %v %q", tools, err, instructions)
 	}
 
-	// The server ends the session: calls fail until the next run reconnects.
-	_ = ts.sessions[0].Close()
+	// The server ends the session: calls fail until the next run reconnects. The SDK's server hangs in Close when the
+	// client's subscription arrives during it (go-sdk v1.9.1), so wait for that first.
 	deadline := time.Now().Add(2 * time.Second)
+	for ts.listens.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	_ = ts.sessions[0].Close()
 	for client.session.Load() != nil && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -243,6 +251,23 @@ func TestUnavailableAndReconnect(t *testing.T) {
 	_ = client.Close()
 	if _, err := client.Tools(context.Background(), tool.RunInfo{}); err == nil {
 		t.Fatal("a closed client should fail")
+	}
+}
+
+// Close returns even right after connecting, while the SDK is still subscribing to list changes in the background.
+func TestCloseRightAfterConnecting(t *testing.T) {
+	ts := newTestServer(t, nil)
+	addTool(ts.server, "a", func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) { return text("ok"), nil })
+	client := mustNew("srv", ts.transport())
+	if _, err := client.Tools(context.Background(), tool.RunInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- client.Close() }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close should not wait for the background subscription")
 	}
 }
 
