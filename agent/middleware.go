@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"iter"
+	"slices"
 
 	"github.com/coldcoder126/rein/chat"
 	"github.com/coldcoder126/rein/tool"
@@ -51,6 +53,22 @@ func BeforeModel(fn func(ctx context.Context, turn TurnInfo, req *chat.Request) 
 		}
 		return next(ctx, req)
 	}}
+}
+
+// SetMessages replaces the history that the coming turn and later turns use, such as after compacting it.
+// It may only be called from WrapTurn before calling next; Result.Messages is not affected.
+func SetMessages(ctx context.Context, messages []chat.Message) error {
+	l, _ := ctx.Value(loopKey{}).(*loop)
+	switch {
+	case l == nil || !l.beforeTurn.Load():
+		return errors.New("agent: SetMessages must be called from WrapTurn before next")
+	case len(messages) == 0:
+		return errors.New("agent: SetMessages needs at least one message")
+	case messages[len(messages)-1].Role == chat.RoleAssistant:
+		return errors.New("agent: messages must not end with an assistant message")
+	}
+	l.messages = slices.Clone(messages)
+	return nil
 }
 
 // The functions below chain the same hook of every layer, the first middleware being outermost.

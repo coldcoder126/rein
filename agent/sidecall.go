@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/coldcoder126/rein/chat"
 )
@@ -59,22 +58,6 @@ func (a *Agent) SideCall(ctx context.Context, in Input, opts SideCallOptions) (*
 		return l.result, err
 	})(ctx)
 	return msg, err
-}
-
-// SetMessages replaces the history that the coming turn and later turns use, such as after compacting it.
-// It may only be called from WrapTurn before calling next; Result.Messages is not affected.
-func SetMessages(ctx context.Context, messages []chat.Message) error {
-	l, _ := ctx.Value(loopKey{}).(*loop)
-	switch {
-	case l == nil || !l.beforeTurn.Load():
-		return errors.New("agent: SetMessages must be called from WrapTurn before next")
-	case len(messages) == 0:
-		return errors.New("agent: SetMessages needs at least one message")
-	case messages[len(messages)-1].Role == chat.RoleAssistant:
-		return errors.New("agent: messages must not end with an assistant message")
-	}
-	l.messages = slices.Clone(messages)
-	return nil
 }
 
 func (l *loop) sideCall(ctx context.Context, messages []chat.Message, opts SideCallOptions) (*chat.Message, error) {

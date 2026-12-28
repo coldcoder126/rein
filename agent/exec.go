@@ -114,13 +114,7 @@ func (l *loop) prepare(turnIndex int, assistant chat.Message, call chat.ToolCall
 	if assistant.StopReason == chat.StopReasonLength {
 		return nil, errorResult(truncatedCallText)
 	}
-	var found tool.Tool
-	for _, t := range l.tools {
-		if t.Def().Name == call.Name {
-			found = t
-			break
-		}
-	}
+	found := l.toolsByName[call.Name]
 	if found == nil {
 		return nil, errorResult(fmt.Sprintf("tool %q not found", call.Name))
 	}

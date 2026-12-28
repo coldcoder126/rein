@@ -6,20 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/coldcoder126/rein/chat"
 )
-
-// Text returns an input with a single user text message.
-func Text(text string) Input {
-	return Input{Messages: []chat.Message{chat.NewUserTextMessage(text)}}
-}
-
-// Parts returns an input with a single user message made of several content blocks, such as some text and a few images.
-func Parts(blocks ...chat.ContentBlock) Input {
-	return Input{Messages: []chat.Message{{Role: chat.RoleUser, Content: blocks, CreatedAt: time.Now()}}}
-}
 
 // RunJSON runs the Agent and decodes the final reply into T, for cases that need a structured result, such as a step in a workflow.
 //

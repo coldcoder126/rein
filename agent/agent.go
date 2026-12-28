@@ -86,6 +86,16 @@ type Input struct {
 	Middlewares []Middleware
 }
 
+// Text returns an input with a single user text message.
+func Text(text string) Input {
+	return Input{Messages: []chat.Message{chat.NewUserTextMessage(text)}}
+}
+
+// Parts returns an input with a single user message made of several content blocks, such as some text and a few images.
+func Parts(blocks ...chat.ContentBlock) Input {
+	return Input{Messages: []chat.Message{{Role: chat.RoleUser, Content: blocks, CreatedAt: time.Now()}}}
+}
+
 // TurnInfo describes a turn about to start. A turn is one iteration of the inner loop: inject pending messages, call the model once,
 // and execute the tool calls it produced. TurnIndex is numbered consecutively from 0 within a run.
 type TurnInfo struct {
