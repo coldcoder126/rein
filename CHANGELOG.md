@@ -13,6 +13,7 @@ Breaking changes and notable additions per release. Before v1 any release may br
 ### Changed
 
 - Updated openai-go to v4.16.1, genai to v1.85.0 and golang.org/x/image to v0.49.0.
+- Updated golang.org/x/net to v0.64.0 (GO-2026-7051, GO-2026-7052) and OpenTelemetry to v1.47.0 (GO-2026-6975), which the Gemini and Anthropic SDKs pull in.
 - Long streamed replies no longer copy the whole block on every delta.
 - `CompactResult.FirstKeptID` may not be the earlier summary: the messages that summary kept were lost without notice.
 
