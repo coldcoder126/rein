@@ -121,8 +121,8 @@ func TestIntegrationImageInput(t *testing.T) {
 	defer cancel()
 
 	img := image.NewNRGBA(image.Rect(0, 0, 96, 96))
-	for y := 0; y < 96; y++ {
-		for x := 0; x < 96; x++ {
+	for y := range 96 {
+		for x := range 96 {
 			img.Set(x, y, color.NRGBA{R: 255, A: 255})
 		}
 	}

@@ -85,26 +85,17 @@ func (c *Client) bindThinking(params *goanthropic.MessageNewParams) {
 		return
 	}
 	t := &params.Thinking
-	if t.OfAdaptive == nil && t.OfEnabled == nil && t.OfDisabled == nil {
+	if t.OfDisabled != nil {
+		return
+	}
+	if t.OfAdaptive == nil {
 		t.OfAdaptive = &goanthropic.ThinkingConfigAdaptiveParam{}
 	}
-	binding := map[string]any{"block_binding": map[string]any{"prefix_mismatch_behavior": string(behavior)}}
-	switch {
-	case t.OfAdaptive != nil:
-		t.OfAdaptive.SetExtraFields(binding)
-	case t.OfEnabled != nil:
-		t.OfEnabled.SetExtraFields(binding)
-	}
+	t.OfAdaptive.SetExtraFields(map[string]any{"block_binding": map[string]any{"prefix_mismatch_behavior": string(behavior)}})
 }
 
 // blockBound reports whether params carry thinking.block_binding, which needs the beta header.
 func blockBound(params goanthropic.MessageNewParams) bool {
-	t := params.Thinking
-	switch {
-	case t.OfAdaptive != nil:
-		return t.OfAdaptive.ExtraFields()["block_binding"] != nil
-	case t.OfEnabled != nil:
-		return t.OfEnabled.ExtraFields()["block_binding"] != nil
-	}
-	return false
+	adaptive := params.Thinking.OfAdaptive
+	return adaptive != nil && adaptive.ExtraFields()["block_binding"] != nil
 }

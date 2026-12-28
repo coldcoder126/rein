@@ -127,7 +127,7 @@ func TestRunPassesOptionsAndTurnIndex(t *testing.T) {
 		Model: client,
 		Tools: []tool.Tool{stubTool{name: "lookup"}},
 		Options: chat.Options{
-			MaxTokens: 77, Temperature: chat.Float(0), Reasoning: chat.ReasoningHigh,
+			MaxTokens: 77, Temperature: new(0.0), Reasoning: chat.ReasoningHigh,
 			Metadata: map[string]string{"run_id": "run-1", "turn_index": "caller"},
 		},
 	}).Run(context.Background(), Input{

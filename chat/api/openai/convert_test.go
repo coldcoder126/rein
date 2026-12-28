@@ -28,7 +28,7 @@ func TestBuildParamsBasics(t *testing.T) {
 	client := mustNew(Config{Model: plain})
 	params, err := client.buildParams(chat.Request{
 		SystemPrompt: "系统提示",
-		Options:      chat.Options{Temperature: chat.Float(0), MaxTokens: 4},
+		Options:      chat.Options{Temperature: new(0.0), MaxTokens: 4},
 		Messages:     []chat.Message{chat.NewUserTextMessage("你好")},
 		Tools: []chat.ToolDef{{
 			Name: "search", Description: "搜索",

@@ -18,7 +18,7 @@ func TestRequestBody(t *testing.T) {
 	}
 	run(t, client, chat.Request{
 		SystemPrompt: "系统提示",
-		Options:      chat.Options{MaxTokens: 100, Temperature: chat.Float(0), Reasoning: chat.ReasoningMedium, Output: &chat.OutputFormat{Schema: json.RawMessage(`{"type":"object"}`)}},
+		Options:      chat.Options{MaxTokens: 100, Temperature: new(0.0), Reasoning: chat.ReasoningMedium, Output: &chat.OutputFormat{Schema: json.RawMessage(`{"type":"object"}`)}},
 		Tools:        []chat.ToolDef{{Name: "lookup", Description: "查", InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"additionalProperties":false}`)}},
 		Messages: []chat.Message{
 			{Role: chat.RoleUser, Content: []chat.ContentBlock{chat.Text("看图"), {Type: chat.ContentTypeMedia, MIMEType: "image/png", Data: []byte("img")},

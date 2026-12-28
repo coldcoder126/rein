@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -249,7 +248,7 @@ func mediaPart(block chat.ContentBlock) map[string]any {
 	inline := len(block.Data) > 0
 	source := block.URL
 	if inline {
-		source = "data:" + block.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(block.Data)
+		source = dataURL(block.MIMEType, block.Data)
 	}
 	if block.IsImage() {
 		return map[string]any{"type": "input_image", "detail": "auto", "image_url": source}

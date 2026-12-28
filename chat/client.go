@@ -199,9 +199,6 @@ type Options struct {
 	Metadata map[string]string
 }
 
-// Float returns a pointer to v, for setting Options.Temperature.
-func Float(v float64) *float64 { return &v }
-
 // Request is a chat request.
 type Request struct {
 	Options

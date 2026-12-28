@@ -41,8 +41,8 @@ func twoPixelJPEG(t *testing.T) []byte {
 	t.Helper()
 	// A 40x20 image, red on the left and green on the right.
 	img := image.NewNRGBA(image.Rect(0, 0, 40, 20))
-	for y := 0; y < 20; y++ {
-		for x := 0; x < 40; x++ {
+	for y := range 20 {
+		for x := range 40 {
 			if x < 20 {
 				img.Set(x, y, color.RGBA{R: 255, A: 255})
 			} else {
@@ -119,8 +119,8 @@ func TestApplyOrientationAllCases(t *testing.T) {
 			t.Fatalf("orientation %d has the wrong size: %dx%d", tt.o, gb.Dx(), gb.Dy())
 		}
 		i := 0
-		for y := 0; y < tt.h; y++ {
-			for x := 0; x < tt.w; x++ {
+		for y := range tt.h {
+			for x := range tt.w {
 				if c := color.NRGBAModel.Convert(got.At(x, y)).(color.NRGBA); c != tt.expected[i] {
 					t.Fatalf("orientation %d pixel (%d,%d): got=%v want=%v", tt.o, x, y, c, tt.expected[i])
 				}

@@ -79,7 +79,7 @@ func TestIntegrationReasoningLevels(t *testing.T) {
 		t.Run(tc.model.Name+"/"+string(tc.level), func(t *testing.T) {
 			client := integrationClient(t, Config{Model: tc.model})
 			msg := mustDone(t, client, chat.Request{
-				Options:  chat.Options{MaxTokens: 2048, Reasoning: tc.level, Temperature: chat.Float(1)},
+				Options:  chat.Options{MaxTokens: 2048, Reasoning: tc.level, Temperature: new(1.0)},
 				Messages: []chat.Message{chat.NewUserTextMessage("17 乘以 23 等于多少？只回答数字。")},
 			})
 			if !strings.Contains(msg.TextContent(), "391") {

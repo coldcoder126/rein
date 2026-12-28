@@ -29,7 +29,7 @@ func (c *Client) buildRequest(req chat.Request) ([]*genai.Content, *genai.Genera
 		config.MaxOutputTokens = int32(req.MaxTokens)
 	}
 	if req.Temperature != nil {
-		config.Temperature = genai.Ptr(float32(*req.Temperature))
+		config.Temperature = new(float32(*req.Temperature))
 	}
 	if req.Output != nil {
 		var schema any

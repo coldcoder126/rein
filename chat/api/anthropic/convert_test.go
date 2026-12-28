@@ -43,7 +43,7 @@ func TestBuildParamsAddsSystemPromptAndTools(t *testing.T) {
 
 // The Messages API rejects sampling parameters, so a temperature meant for other providers is left out.
 func TestBuildParamsLeavesOutTemperature(t *testing.T) {
-	got := paramsJSON(t, mustNew(Config{Model: sonnet55}), chat.Request{Options: chat.Options{Temperature: chat.Float(0)}})
+	got := paramsJSON(t, mustNew(Config{Model: sonnet55}), chat.Request{Options: chat.Options{Temperature: new(0.0)}})
 	if strings.Contains(got, `"temperature"`) {
 		t.Fatalf("temperature should not be sent: %s", got)
 	}

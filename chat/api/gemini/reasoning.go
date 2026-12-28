@@ -53,13 +53,13 @@ func thinkingConfig(compat Compat, level chat.ReasoningLevel) (*genai.ThinkingCo
 		// A budget of 0 turns thinking off on 2.x and on the 3.x models that allow it. Gemini 4 cannot turn thinking
 		// off and answers 400 (seen on Vertex), as does Gemini 3.1 Pro on the Gemini API but not on Vertex. It is sent
 		// as asked: callers pick chat.ReasoningLow for those models.
-		return &genai.ThinkingConfig{ThinkingBudget: genai.Ptr[int32](0)}, nil
+		return &genai.ThinkingConfig{ThinkingBudget: new(int32(0))}, nil
 	}
 	if _, ok := thinkingLevels[level]; !ok {
 		return nil, fmt.Errorf("gemini: unknown reasoning level %q", level)
 	}
 	if compat.NoThinkingLevel {
-		return &genai.ThinkingConfig{IncludeThoughts: true, ThinkingBudget: genai.Ptr(thinkingBudgets[level])}, nil
+		return &genai.ThinkingConfig{IncludeThoughts: true, ThinkingBudget: new(thinkingBudgets[level])}, nil
 	}
 	i := slices.Index(thinkingOrder, thinkingLevels[level])
 	for i > 0 && compat.lacks(thinkingOrder[i]) {

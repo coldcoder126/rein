@@ -85,14 +85,14 @@ func (Reader) Read(ctx context.Context, path string, req openai.VideoReadRequest
 		return openai.VideoClip{}, err
 	}
 	defer os.RemoveAll(dir)
-	interval := []string{"-v", "error", "-ss", seconds(req.Start), "-t", seconds(req.End - req.Start), "-i", path}
+	interval := []string{"-v", "error", "-ss", decimal(req.Start), "-t", decimal(req.End - req.Start), "-i", path}
 
 	var clip openai.VideoClip
 	if f := req.Frames; f != nil {
 		if f.FPS <= 0 {
 			return openai.VideoClip{}, fmt.Errorf("invalid frame rate %g", f.FPS)
 		}
-		filters := []string{"fps=" + seconds(f.FPS)}
+		filters := []string{"fps=" + decimal(f.FPS)}
 		if c := f.Crop; !c.Empty() {
 			filters = append(filters, fmt.Sprintf("crop=%d:%d:%d:%d", c.Dx(), c.Dy(), c.Min.X, c.Min.Y))
 		}
@@ -161,4 +161,5 @@ func frameRate(rate string) float64 {
 	return n / d
 }
 
-func seconds(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+// decimal formats a time in seconds or a frame rate for ffmpeg, without an exponent.
+func decimal(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
