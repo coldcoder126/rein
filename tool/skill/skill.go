@@ -3,6 +3,8 @@
 // To save context, the system prompt only lists the skill catalog (names and summaries); when the model needs a skill it loads
 // its full instructions with a tool, then reads its resource files as needed. A Source decides where skills come from: this package
 // provides a local directory, an fs.FS and memory, and a database or remote service can implement the same interface. NewToolset turns a source into a toolset for an Agent.
+//
+// Resources are read as text only. Scripts bundled with a skill can be read but are not placed where the shell tool runs commands.
 package skill
 
 import (

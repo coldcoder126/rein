@@ -1,4 +1,8 @@
 // Package gemini implements chat.Client for Gemini on top of the official google.golang.org/genai SDK.
+//
+// A reply cut off with finish reason CONTINUATION (long output on Gemini 4 Neon) is continued by the SDK and read as one message.
+// In testing, gemini-3.5-flash on Vertex intermittently hung on forced tool calls (chat.Options.ToolChoice) while other models
+// did not, so set a timeout when forcing calls on it.
 package gemini
 
 import (

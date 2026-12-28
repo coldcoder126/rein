@@ -35,6 +35,7 @@ type SubAgentConfig struct {
 	// The general sub-agent does not reuse the main Agent's instruction, which is usually written for a coordinator; the main Agent puts background and constraints into the task.
 	Instruction string
 	// ExcludeTools are tool names the general sub-agent does not inherit, for tools that should not be handed to sub-tasks (such as actions with side effects).
+	// When the main Agent has no toolsets, a name it does not have makes the sub-task fail to start.
 	// When the main Agent has no toolsets, every name must be one of its tools, and a wrong name makes the sub-task fail to start;
 	// with toolsets the tools vary per session and cannot be checked.
 	ExcludeTools []string
